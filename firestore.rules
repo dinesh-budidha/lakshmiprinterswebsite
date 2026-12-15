@@ -1,0 +1,379 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'dineshgoudb@gmail.com' ||
+        request.auth.token.email == 'lakshmiprinters7977@gmail.com' ||
+        exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid))
+      );
+    }
+
+    // Validation Blueprints
+    function isValidCustomerProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'mobile', 'company', 'gstin', 'address', 'city', 'state', 'pinCode', 'country', 'tags', 'notes', 'whatsappOptIn', 'emailOptIn', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 25))
+        && (!('company' in data) || (data.company is string && data.company.size() <= 160))
+        && (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 20))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('state' in data) || (data.state is string && data.state.size() <= 80))
+        && (!('pinCode' in data) || (data.pinCode is string && data.pinCode.size() <= 12))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('whatsappOptIn' in data) || data.whatsappOptIn is bool)
+        && (!('emailOptIn' in data) || data.emailOptIn is bool)
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || data.tags[0] is string)));
+    }
+
+    function isValidCart(data) {
+      return data.keys().hasAll(['items', 'updatedAt'])
+        && data.keys().hasOnly(['items', 'updatedAt'])
+        && data.items is list && data.items.size() <= 50;
+    }
+
+    function isValidConsentRecord(data) {
+      return data.keys().hasAll(['customerId', 'channel', 'granted', 'createdAt'])
+        && data.keys().hasOnly(['customerId', 'email', 'mobile', 'channel', 'granted', 'source', 'createdAt'])
+        && data.customerId == request.auth.uid
+        && data.channel in ['email', 'whatsapp', 'both']
+        && data.granted is bool;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll(['referenceNumber', 'customerName', 'email', 'mobile', 'productName', 'status', 'createdAt'])
+        && data.keys().hasOnly(['referenceNumber', 'customerId', 'customerName', 'companyName', 'email', 'mobile', 'productName', 'quantity', 'dimensions', 'material', 'printingType', 'colorRequirements', 'finishingRequirements', 'designRequirements', 'deliveryAddress', 'city', 'pinCode', 'mapLocation', 'preferredDeliveryDate', 'instructions', 'artworkFiles', 'internalNotes', 'status', 'createdAt', 'updatedAt'])
+        && data.referenceNumber is string && data.referenceNumber.size() >= 3 && data.referenceNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.mobile is string && data.mobile.size() >= 7 && data.mobile.size() <= 25
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.status in ['New', 'Under Review', 'Awaiting Information', 'Quotation Prepared', 'Sent', 'Accepted', 'Rejected', 'Converted to Order', 'Closed']
+        && (!('quantity' in data) || (data.quantity is number && data.quantity >= 1 && data.quantity <= 10000000))
+        && (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 3000))
+        && (!('artworkFiles' in data) || (data.artworkFiles is list && data.artworkFiles.size() <= 5));
+    }
+
+    function isValidQuotationDecision(data) {
+      return data.status in ['Accepted', 'Rejected']
+        && data.totalPaise is number && data.totalPaise >= 0;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['bookingRef', 'customerName', 'mobile', 'appointmentType', 'date', 'timeSlot', 'status', 'createdAt'])
+        && data.keys().hasOnly(['bookingRef', 'customerId', 'customerName', 'email', 'mobile', 'appointmentType', 'date', 'timeSlot', 'requirements', 'notes', 'status', 'createdAt', 'updatedAt'])
+        && data.bookingRef is string && data.bookingRef.size() >= 3 && data.bookingRef.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.mobile is string && data.mobile.size() >= 7 && data.mobile.size() <= 25
+        && data.appointmentType is string && data.appointmentType.size() >= 1 && data.appointmentType.size() <= 100
+        && data.date is string && data.date.size() == 10
+        && data.timeSlot is string && data.timeSlot.size() >= 3 && data.timeSlot.size() <= 30
+        && data.status in ['Pending', 'Confirmed', 'Rescheduled', 'Completed', 'Cancelled', 'Rejected']
+        && (!('requirements' in data) || (data.requirements is string && data.requirements.size() <= 1500));
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['customerName', 'rating', 'review', 'status', 'verifiedPurchase', 'createdAt'])
+        && data.keys().hasOnly(['customerName', 'company', 'rating', 'review', 'photoUrl', 'verifiedPurchase', 'status', 'createdAt'])
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.review is string && data.review.size() >= 5 && data.review.size() <= 1500
+        && data.verifiedPurchase is bool
+        && data.status in ['Pending', 'Approved', 'Rejected'];
+    }
+
+    function isValidOrderCreate(data) {
+      return data.keys().hasAll(['orderNumber', 'customerId', 'customerName', 'customerEmail', 'orderType', 'status', 'subtotalPaise', 'taxPaise', 'totalPaise', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orderNumber', 'customerId', 'customerName', 'customerEmail', 'customerPhone', 'billingAddress', 'city', 'state', 'pinCode', 'country', 'buyerGstin', 'orderNotes', 'orderType', 'status', 'items', 'subtotalPaise', 'taxPaise', 'totalPaise', 'invoiceNumber', 'razorpayOrderId', 'createdAt', 'updatedAt'])
+        && data.customerId == request.auth.uid
+        && data.status == 'pending'
+        && data.orderType in ['digital', 'physical']
+        && data.subtotalPaise is number && data.subtotalPaise >= 0
+        && data.taxPaise is number && data.taxPaise >= 0
+        && data.totalPaise is number && data.totalPaise >= 0;
+    }
+
+    function isValidAbandonedCheckout(data) {
+      return data.keys().hasAll(['customerId', 'email', 'consentGiven', 'totalPaise', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['customerId', 'customerName', 'email', 'mobile', 'items', 'totalPaise', 'consentGiven', 'status', 'remindersSent', 'createdAt', 'updatedAt'])
+        && data.customerId == request.auth.uid
+        && data.email is string && data.email.size() <= 150
+        && data.consentGiven == true
+        && data.totalPaise is number && data.totalPaise >= 0
+        && data.status in ['abandoned', 'recovered', 'cancelled'];
+    }
+
+    // Connection health check doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admin registry (strictly admin only)
+    match /adminUsers/{adminId} {
+      allow get, list, create, update, delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // Business settings: public doc readable by all; private doc admin only
+    match /businessSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'public' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Customer Profiles & CRM (strict PII isolation)
+    match /customerProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && isValidCustomerProfile(incoming(), userId)
+        && !('notes' in incoming()) && !('tags' in incoming());
+      allow update: if isValidId(userId) && isValidCustomerProfile(incoming(), userId) && (
+        isAdmin() || (
+          isVerifiedUser() && isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'company', 'gstin', 'address', 'city', 'state', 'pinCode', 'country', 'whatsappOptIn', 'emailOptIn', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Persistent Customer Carts
+    match /carts/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create, update: if isValidId(userId) && isSignedIn() && isOwner(userId) && isValidCart(incoming());
+      allow delete: if isValidId(userId) && isSignedIn() && isOwner(userId);
+    }
+
+    // Public CMS & Catalog Collections (Published public read, Admin full control)
+    match /pages/{pageId} {
+      allow get: if isValidId(pageId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(pageId);
+    }
+
+    match /navigation/{navId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(navId);
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    match /physicalProducts/{productId} {
+      allow get: if isValidId(productId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(productId);
+    }
+
+    match /digitalProducts/{productId} {
+      allow get: if isValidId(productId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(productId);
+    }
+
+    match /productCategories/{categoryId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // Paid digital product raw storage keys (STRICTLY ADMIN ONLY)
+    match /productFiles/{fileId} {
+      allow get, list, create, update, delete: if isAdmin();
+    }
+
+    // Free public downloads
+    match /downloadCategories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /downloadFiles/{fileId} {
+      allow get: if isValidId(fileId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(fileId);
+    }
+
+    match /downloadLogs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Orders (Owner read, pending create; only Admin/Server transitions to paid)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if isValidId(orderId) && (isAdmin() || (isVerifiedUser() && isValidOrderCreate(incoming())));
+      allow update, delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Payments (Owner read, strictly Admin write)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create, update, delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // Official Tax Invoices (Immutable once created; Owner read, Admin create)
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if isAdmin() && isValidId(invoiceId);
+      allow update, delete: if false;
+    }
+
+    // Custom Printing Enquiries (Public/Customer create with strict status='New', Owner/Admin read)
+    match /enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if isValidId(enquiryId) && isValidEnquiry(incoming()) && (isAdmin() || incoming().status == 'New');
+      allow update, delete: if isAdmin() && isValidId(enquiryId);
+    }
+
+    // Quotations (Owner can view and accept/reject Sent quotes only without changing prices)
+    match /quotations/{quotationId} {
+      allow get: if isValidId(quotationId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create, delete: if isAdmin() && isValidId(quotationId);
+      allow update: if isValidId(quotationId) && (
+        isAdmin() || (
+          isValidQuotationDecision(incoming())
+          && isVerifiedUser()
+          && existing().customerId == request.auth.uid
+          && existing().status == 'Sent'
+          && incoming().totalPaise == existing().totalPaise
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+    }
+
+    // Appointments
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if isValidId(appointmentId) && isValidAppointment(incoming()) && (isAdmin() || incoming().status == 'Pending');
+      allow update, delete: if isAdmin() && isValidId(appointmentId);
+    }
+
+    // Team, Clients, Industries, Gallery, Portfolio, Blog
+    match /employees/{employeeId} {
+      allow get: if isValidId(employeeId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(employeeId);
+    }
+
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(clientId);
+    }
+
+    match /industries/{industryId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(industryId);
+    }
+
+    match /galleryCategories/{categoryId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /galleryImages/{imageId} {
+      allow get: if isValidId(imageId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(imageId);
+    }
+
+    match /portfolioProjects/{projectId} {
+      allow get: if isValidId(projectId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(projectId);
+    }
+
+    match /testimonials/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().status == 'Approved' || isAdmin());
+      allow list: if resource.data.status == 'Approved' || isAdmin();
+      allow create: if isValidId(reviewId) && isValidReview(incoming()) && (isAdmin() || (incoming().status == 'Pending' && incoming().verifiedPurchase == false));
+      allow update, delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    match /blogPosts/{postId} {
+      allow get: if isValidId(postId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(postId);
+    }
+
+    // Consent-verified Abandoned Checkouts & Consent Records
+    match /abandonedCheckouts/{checkoutId} {
+      allow get: if isValidId(checkoutId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if isValidId(checkoutId) && isVerifiedUser() && isValidAbandonedCheckout(incoming());
+      allow update: if isValidId(checkoutId) && (
+        isAdmin() || (
+          isValidAbandonedCheckout(incoming())
+          && isVerifiedUser()
+          && existing().customerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'totalPaise', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(checkoutId);
+    }
+
+    match /consentRecords/{recordId} {
+      allow get: if isValidId(recordId) && (isAdmin() || (isSignedIn() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if isValidId(recordId) && isSignedIn() && isValidConsentRecord(incoming());
+      allow update, delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // Strictly Admin-Only Operational Collections
+    match /emailTemplates/{templateId} {
+      allow read, write: if isAdmin();
+    }
+    match /whatsappTemplates/{templateId} {
+      allow read, write: if isAdmin();
+    }
+    match /notifications/{notificationId} {
+      allow read, write: if isAdmin();
+    }
+    match /expenses/{expenseId} {
+      allow read, write: if isAdmin();
+    }
+    match /activityLogs/{logId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

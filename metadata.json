@@ -1,0 +1,6 @@
+{
+  "name": "Lakshmi Printers",
+  "description": "Official digital headquarters, e-commerce marketplace, CRM, and business management platform for Lakshmi Printers — Multi-Colour Designing & Printing Solutions in Medchal, Telangana, India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

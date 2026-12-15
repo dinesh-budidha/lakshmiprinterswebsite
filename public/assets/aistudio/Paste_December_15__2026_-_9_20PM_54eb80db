@@ -1,0 +1,1690 @@
+# MASTER PROJECT SPECIFICATION
+# LAKSHMI PRINTERS — COMPLETE WEBSITE, E-COMMERCE, CRM AND BUSINESS MANAGEMENT PLATFORM
+
+## ROLE AND OBJECTIVE
+
+Act as a principal software architect, senior full-stack engineer, database architect, UI/UX designer, security engineer, e-commerce developer and SEO specialist.
+
+Your task is to design and develop a complete, production-oriented web application for LAKSHMI PRINTERS, a printing, graphic designing, branding and promotional solutions business located in Medchal, Telangana, India.
+
+This is a comprehensive business application, NOT a simple website, landing page, static portfolio, frontend prototype or generic template.
+
+Build an integrated platform containing:
+
+1. A premium, multi-page public business website.
+2. A private administrator dashboard.
+3. A dynamic content management system.
+4. A visual website page editor.
+5. Customer registration and account management.
+6. A digital products marketplace.
+7. A free downloadable resources library.
+8. Shopping cart and Buy Now functionality.
+9. Razorpay online payments.
+10. Automated tax invoice generation using the supplied official invoice PDF.
+11. Customer relationship management (CRM).
+12. Printing enquiry and quotation management.
+13. Appointment booking.
+14. Email and WhatsApp notifications.
+15. Abandoned checkout automation.
+16. Sales and financial analytics.
+17. Search engine optimization.
+18. Promotional pages for DG Computers and snãtak.dev.
+
+Every module must be connected to the same backend and database.
+
+The objective is to create the complete digital headquarters of Lakshmi Printers, from which the proprietor can manage the website, products, customers, orders, enquiries, invoices, payments, files and business operations.
+
+Do not merely create attractive screens. Implement actual functionality, persistent database operations, secure authentication, backend processing, file storage, payment verification and working business workflows.
+
+---
+
+# SECTION 1 — OFFICIAL BUSINESS INFORMATION
+
+Business name: LAKSHMI PRINTERS
+
+Business type: Multi-colour designing and printing solutions.
+
+Business structure: Sole proprietorship.
+
+Founder and Proprietor: Budidha Ashok Goud.
+
+Website: https://lakshmiprinters.in
+
+GSTIN: 36BDZPL4407M1ZT
+
+Business address:
+
+12-93, Medchal Checkpost, Kistapur Road, Near NH-44, Medchal, Telangana – 501401, India.
+
+Primary contact number: 8985827977
+
+Official email: lakshmiprinters7977@gmail.com
+
+Business hours: 8:30 AM to 10:00 PM, seven days a week.
+
+Business overview:
+
+Lakshmi Printers is a complete printing and branding solutions provider serving individuals, schools, colleges, industries, factories, hospitals, clinics, businesses, government offices, event organizers and institutions.
+
+The company primarily serves Medchal, Medchal-Malkajgiri, Hyderabad and surrounding locations, with selected service locations in Medak district and orders from other locations through calls, WhatsApp, email and online enquiries.
+
+Services include commercial printing, digital printing, offset printing, graphic designing, employee ID cards, visiting cards, brochures, catalogues, stickers, labels, promotional products, personalized sublimation products and industrial printing solutions.
+
+The business accepts individual and bulk orders.
+
+Important business rules:
+
+- Do not display prices for physical printing services or physical products.
+- Physical printing enquiries must use Request a Quote.
+- Digital products available for online purchase must display prices.
+- Public downloads must be free unless specifically listed in the paid marketplace.
+- Never invent missing business information.
+- Keep business information editable through the admin dashboard.
+- Do not publish confidential proprietor information.
+
+---
+
+# SECTION 2 — OFFICIAL BRAND IDENTITY
+
+Use the supplied Lakshmi Printers logo and visiting card as authoritative branding references.
+
+Preserve the original LP logo exactly.
+
+Do not recreate or replace the logo.
+
+Brand appearance:
+
+- Primary background: white.
+- Main accent: original brand red.
+- Secondary colours: dark navy blue and blue.
+- Additional accents: original CMYK logo colours.
+- Professional typography.
+- Excellent readability.
+- Refined spacing.
+- Premium corporate printing company appearance.
+
+Create a cohesive design system containing:
+
+- Brand colours.
+- Typography.
+- Heading hierarchy.
+- Button styles.
+- Form controls.
+- Cards.
+- Tables.
+- Navigation.
+- Footer.
+- Responsive layouts.
+- Reusable components.
+
+Avoid generic AI-generated layouts, excessive gradients, neon colours, excessive glassmorphism, unnecessary animations, excessive rounded cards and decorative clutter.
+
+The result should look like a professionally designed established printing company's website.
+
+Use actual uploaded business photographs whenever possible. Where assets are missing, use clearly replaceable placeholders.
+
+---
+
+# SECTION 3 — REQUIRED TECHNOLOGY STACK
+
+Use the native Google AI Studio Build environment.
+
+Frontend:
+- React.
+- TypeScript.
+- Tailwind CSS.
+- Responsive component architecture.
+- React Router or an equivalent routing solution.
+- Proper SEO metadata and server-rendered/prerendered public pages where appropriate.
+
+Backend:
+- Node.js.
+- TypeScript.
+- Secure server-side API routes.
+- Background processing where required.
+- Server-side validation.
+- Centralized error handling.
+
+Database:
+- Firebase Cloud Firestore.
+
+Authentication:
+- Firebase Authentication.
+- Email/password authentication.
+- Email verification.
+- Password recovery.
+- Optional Google Sign-In.
+
+File storage:
+- Firebase Storage or Google Cloud Storage.
+- Private storage for sensitive documents and paid products.
+- Signed, time-limited download URLs.
+
+Deployment:
+- Google Cloud Run.
+- GitHub source control.
+- Custom domain lakshmiprinters.in.
+
+Integrations:
+- Razorpay.
+- Resend or equivalent transactional email provider.
+- WhatsApp Business Cloud API or an authorized provider.
+- Google Maps.
+- Google Analytics.
+- Google Search Console.
+
+PDF processing:
+- PDF-Lib or an equivalent server-side PDF library.
+
+Use the native Google AI Studio integration to provision Firebase where available.
+
+When Firebase integration is offered, configure it properly. Use an appropriate India database location if available before creating the database.
+
+Do not replace Firebase with Supabase unless there is a documented technical blocker and explicit approval.
+
+Use the Node.js server runtime for sensitive operations.
+
+All API credentials must be stored in server-side environment variables or the secure Secrets configuration.
+
+Never expose secret keys in browser JavaScript, source-controlled configuration files or public API responses.
+
+---
+
+# SECTION 4 — APPLICATION ROUTES AND PUBLIC WEBPAGES
+
+Create separate webpages with separate routes.
+
+Required routes:
+
+- /
+- /about
+- /team
+- /services
+- /services/:slug
+- /products
+- /products/:slug
+- /industries
+- /clients
+- /clients/:slug
+- /portfolio
+- /gallery
+- /reviews
+- /downloads
+- /downloads/:category
+- /store
+- /store/:slug
+- /cart
+- /checkout
+- /request-quote
+- /appointments
+- /contact
+- /track-order
+- /blog
+- /blog/:slug
+- /faq
+- /dg-computers
+- /snatak-dev
+- /privacy-policy
+- /terms
+- /refund-policy
+- /shipping-policy
+- /login
+- /register
+- /account
+
+Admin routes must be separate and protected:
+
+- /admin/login
+- /admin
+- /admin/pages
+- /admin/page-editor
+- /admin/services
+- /admin/products
+- /admin/store
+- /admin/downloads
+- /admin/orders
+- /admin/payments
+- /admin/invoices
+- /admin/customers
+- /admin/crm
+- /admin/quotations
+- /admin/appointments
+- /admin/employees
+- /admin/clients
+- /admin/industries
+- /admin/gallery
+- /admin/portfolio
+- /admin/reviews
+- /admin/blog
+- /admin/analytics
+- /admin/reports
+- /admin/notifications
+- /admin/settings
+
+Create proper navigation, mobile menu, dropdowns, breadcrumbs and footer.
+
+The public website must never expose the administrator navigation.
+
+Do not combine all pages into one long scrolling page.
+
+---
+
+# SECTION 5 — HOMEPAGE
+
+Create a premium homepage with:
+
+1. Hero section.
+2. Business introduction.
+3. Our services.
+4. Featured products.
+5. Why choose Lakshmi Printers.
+6. Industries we serve.
+7. Featured client companies.
+8. Portfolio highlights.
+9. Gallery.
+10. Customer reviews.
+11. Industrial printing solutions.
+12. Bulk printing solutions.
+13. Request a Quote CTA.
+14. Digital products marketplace.
+15. Free downloads.
+16. Contact details.
+17. Google Maps.
+18. Footer.
+
+Each homepage section must be dynamic and editable through the administrator dashboard.
+
+The admin should be able to:
+
+- Enable and disable sections.
+- Change section order.
+- Add sections.
+- Remove sections.
+- Edit headings and text.
+- Change images.
+- Change links.
+- Change buttons.
+- Edit backgrounds and colours.
+- Preview the page.
+- Save drafts.
+- Publish updates.
+
+---
+
+# SECTION 6 — SERVICES AND PHYSICAL PRODUCTS
+
+Create an unlimited, dynamic service management system.
+
+Initial services:
+
+- Visiting cards.
+- ID cards.
+- Brochures.
+- Pamphlets.
+- Flyers.
+- Leaflets.
+- Posters.
+- Offset printing.
+- Digital printing.
+- Colour printing.
+- Black and white printing.
+- Large-format printing.
+- Flex and vinyl printing.
+- Letterheads.
+- Envelopes.
+- Bill books.
+- Receipt books.
+- Certificates.
+- Wedding cards.
+- Invitation cards.
+- Stickers.
+- Labels.
+- Photo printing.
+- Rubber stamps.
+- Pre-ink stamps.
+- T-shirt printing.
+- Sublimation printing.
+- Mugs.
+- Caps.
+- Promotional merchandise.
+- Industrial printing.
+- Graphic designing.
+- Custom branding.
+
+Each service record must contain:
+
+- Name.
+- Slug.
+- Category.
+- Description.
+- Main photograph.
+- Additional photographs.
+- Features.
+- Applications.
+- Related services.
+- SEO title.
+- Meta description.
+- Status.
+
+Physical product records should support product images, specifications, materials, sizes and available customizations.
+
+Never display physical product or service prices.
+
+Display a Request a Quote button.
+
+The administrator must be able to create, update, reorder, publish and delete services and physical product listings.
+
+---
+
+# SECTION 7 — ABOUT, PROPRIETOR AND EMPLOYEE MANAGEMENT
+
+Create a complete About Us page.
+
+Include:
+
+- Business introduction.
+- History.
+- Vision.
+- Mission.
+- Core values.
+- Capabilities.
+- Customer segments.
+- Business coverage.
+- Proprietor introduction.
+
+Proprietor:
+
+Budidha Ashok Goud — Founder and Proprietor.
+
+Create a separate employee management module.
+
+Each employee profile supports:
+
+- Name.
+- Photograph.
+- Designation.
+- Department.
+- Biography.
+- Skills.
+- Responsibilities.
+- Joining year.
+- Optional approved contact details.
+- Display order.
+- Active/inactive status.
+
+All employee information must be editable.
+
+Do not invent employees or credentials.
+
+---
+
+# SECTION 8 — CLIENT COMPANIES AND INDUSTRIES
+
+Create an Our Clients page to showcase companies and institutions served by Lakshmi Printers.
+
+Initial industry categories:
+
+- Manufacturing.
+- Factories.
+- Automobile.
+- Education.
+- Schools.
+- Colleges.
+- Healthcare.
+- Hospitals.
+- Government organizations.
+- Corporate businesses.
+- Retail.
+- Event management.
+
+Create a dynamic client management module.
+
+Each client can have:
+
+- Company name.
+- Logo.
+- Industry.
+- Description.
+- Location.
+- Website.
+- Services supplied.
+- Project photographs.
+- Partnership description.
+- Featured status.
+- Publication status.
+
+Allow unlimited clients.
+
+Support individual client profiles and selected project case studies.
+
+Do not invent partnerships, customer names or endorsements.
+
+Publish logos and association claims only with appropriate permission.
+
+---
+
+# SECTION 9 — GALLERY, PORTFOLIO AND REVIEWS
+
+Gallery management:
+
+- Create unlimited categories.
+- Upload multiple images.
+- Add titles and descriptions.
+- Reorder images.
+- Replace images.
+- Delete images.
+- Feature selected images.
+- Publish and unpublish.
+
+Portfolio management:
+
+- Project title.
+- Client, where permitted.
+- Category.
+- Description.
+- Images.
+- Services supplied.
+- Completion date.
+- Featured status.
+
+Review management:
+
+- Customer name.
+- Rating.
+- Review.
+- Photograph, if permitted.
+- Date.
+- Verified purchase status.
+- Approval status.
+
+Admin can add, edit, approve, reject and delete reviews.
+
+Allow customers to submit reviews.
+
+Do not publish fake reviews or fabricated ratings.
+
+---
+
+# SECTION 10 — FREE DOWNLOADS MANAGEMENT
+
+Create a dedicated public downloads library.
+
+The admin must be able to create unlimited categories.
+
+Initial categories:
+
+- Product Samples.
+- Catalogues.
+- Calendars.
+- Templates.
+- Brochures.
+- Company Profiles.
+- Forms.
+- Printing Resources.
+- Special Collections.
+
+Category management must support:
+
+- Create.
+- Edit.
+- Rename.
+- Delete.
+- Reorder.
+- Publish.
+- Unpublish.
+
+Each downloadable file must have:
+
+- Title.
+- Description.
+- Category.
+- Thumbnail.
+- Actual file.
+- Format.
+- Size.
+- Upload date.
+- Download counter.
+- Publication status.
+
+Support PDF, ZIP and other approved formats.
+
+The admin can upload, replace and delete downloadable files.
+
+Customers can download public resources without registration.
+
+Do not mix the free downloads library with the paid digital marketplace.
+
+---
+
+# SECTION 11 — DIGITAL PRODUCTS MARKETPLACE
+
+Create a complete online store for digital products.
+
+Supported formats:
+
+- PDF.
+- CDR.
+- PSD.
+- AI.
+- PNG.
+- JPG.
+- ZIP.
+- Editable templates.
+- Other approved digital formats.
+
+Initial product categories:
+
+- Business card designs.
+- Invitation templates.
+- Wedding designs.
+- Calendars.
+- Certificates.
+- Posters.
+- Brochure templates.
+- Flyers.
+- Business stationery.
+- Other printing designs.
+
+Each product should contain:
+
+- Product name.
+- Slug.
+- Description.
+- Category.
+- Preview images.
+- Demo file where appropriate.
+- Original downloadable files.
+- File formats.
+- Price.
+- Optional discounted price.
+- Featured status.
+- Publication status.
+- Download limits.
+- SEO title.
+- Meta description.
+
+The admin must be able to upload multiple downloadable files for a product.
+
+Digital products must display prices.
+
+Paid product files must be stored privately.
+
+Never expose permanent public links to original paid files.
+
+Generate authorized time-limited download links only after confirming purchase ownership.
+
+Implement download limits and download logs.
+
+---
+
+# SECTION 12 — CUSTOMER AUTHENTICATION
+
+Browsing must not require customer login.
+
+Customers should be able to browse all public pages and download free resources without registration.
+
+Require login or registration only when customers proceed to purchase.
+
+Implement:
+
+- Registration.
+- Email/password login.
+- Email verification.
+- Password recovery.
+- Logout.
+- Secure sessions.
+- Customer profiles.
+
+Enable the necessary Firebase Authentication methods.
+
+Email/password authentication must be available even if Google Sign-In is enabled.
+
+Administrator access must be completely separate from customer registration.
+
+Create exactly one administrator account.
+
+Do not provide an administrator registration page.
+
+Provision the administrator securely through a controlled setup process using a verified email and secure server-side configuration.
+
+Use server-side authorization and appropriate Firebase custom claims or equivalent secure role controls.
+
+Do not rely only on hiding admin buttons in the frontend.
+
+Customers must never access administrator data.
+
+---
+
+# SECTION 13 — CUSTOMER DASHBOARD
+
+Create a customer account dashboard.
+
+Include:
+
+- Overview.
+- Profile.
+- Contact details.
+- Saved addresses.
+- Orders.
+- Purchase history.
+- Purchased digital products.
+- Download history.
+- Invoices.
+- Quotations.
+- Appointments.
+- Order tracking.
+- Account security.
+
+Customers must be able to:
+
+- Update their profile.
+- View orders.
+- Download purchased files.
+- Download invoices.
+- View payments.
+- Track physical orders.
+- View quotations.
+- View appointment history.
+- Access old purchases.
+- Manage addresses.
+
+Persist all records in Firestore.
+
+---
+
+# SECTION 14 — CART AND CHECKOUT
+
+Implement a complete cart.
+
+Features:
+
+- Add to cart.
+- Remove from cart.
+- Change quantities where applicable.
+- View cart.
+- View totals.
+- Continue shopping.
+- Checkout.
+
+Implement Buy Now.
+
+Buy Now should take the customer directly to checkout for a single digital product without requiring an intermediate cart operation.
+
+Multiple products should use normal cart checkout.
+
+Checkout information:
+
+- Full name.
+- Email.
+- Mobile number.
+- Billing address.
+- City.
+- State.
+- PIN code.
+- Country.
+- Optional GSTIN.
+- Order notes.
+
+Validate all information.
+
+Calculate order totals on the backend.
+
+Never trust prices, taxes or totals supplied by the frontend.
+
+---
+
+# SECTION 15 — RAZORPAY PAYMENTS
+
+Integrate Razorpay.
+
+Use the official Razorpay APIs and server-side Node.js functions.
+
+Payment workflow:
+
+1. Create a pending order in Firestore.
+2. Create a Razorpay order server-side.
+3. Open the Razorpay checkout interface.
+4. Accept the payment result.
+5. Verify payment signature server-side.
+6. Verify webhook signatures.
+7. Independently confirm payment status.
+8. Mark order as paid only after valid verification.
+9. Generate invoice.
+10. Enable digital downloads.
+11. Send notifications.
+12. Save payment records.
+
+Support:
+
+- UPI.
+- Cards.
+- Net banking.
+- Wallets and other enabled payment methods.
+- Successful payments.
+- Failed payments.
+- Pending payments.
+- Refund records.
+- Payment reconciliation.
+
+Implement webhook idempotency.
+
+Never release files because of an unverified browser redirect.
+
+Never expose Razorpay secrets in frontend code.
+
+Start in test mode.
+
+---
+
+# SECTION 16 — OFFICIAL LAKSHMI PRINTERS TAX INVOICE
+
+CRITICAL REQUIREMENT — DO NOT IGNORE.
+
+I am uploading the original official Lakshmi Printers tax invoice PDF.
+
+This document must be the authoritative invoice template for the website.
+
+Use the original PDF as the background/reference document.
+
+Do not replace it with a generic invoice design.
+
+Do not unnecessarily redesign the template.
+
+Preserve the original:
+
+- Logo.
+- Business branding.
+- Business details.
+- Address.
+- GSTIN.
+- Invoice heading.
+- Buyer details.
+- Consignee details.
+- HSN column.
+- Particulars.
+- Quantity.
+- Rate.
+- Amount.
+- Tax breakdown.
+- CGST.
+- SGST.
+- IGST.
+- Transportation charges.
+- Total.
+- Amount in words.
+- Bank details.
+- Signature areas.
+
+Use PDF-Lib or a suitable server-side PDF library to programmatically populate the original PDF template.
+
+Keep the original PDF as a permanent private project asset.
+
+Create a configurable invoice generation engine.
+
+Automatically populate:
+
+- Sequential invoice number.
+- Invoice date.
+- Buyer name.
+- Buyer address.
+- Buyer GSTIN, where provided.
+- Product or service description.
+- HSN/SAC.
+- Quantity.
+- Rate.
+- Taxable value.
+- CGST.
+- SGST.
+- IGST.
+- Discount.
+- Round-off.
+- Transportation charges.
+- Final payable amount.
+- Amount in words.
+- Payment reference.
+
+Tax handling:
+
+Tax configuration must be editable by the administrator.
+
+Do not assume every product has the same tax rate.
+
+Use the applicable verified HSN/SAC classification, product/service tax rate and transaction location.
+
+Support intra-state and inter-state transactions.
+
+Apply the appropriate GST treatment for digital products and physical printing orders.
+
+Do not invent tax rates, HSN codes, bank details or IFSC codes.
+
+Invoice numbering must be sequential and concurrency-safe.
+
+Save every invoice permanently against the relevant order and customer.
+
+Customer functionality:
+- Download invoice.
+- View invoice history.
+- Re-download previous invoices.
+
+Admin functionality:
+- Search invoices.
+- Filter invoices.
+- View invoice details.
+- Download invoice.
+- Download in bulk.
+- View customer and order associations.
+
+Send the generated PDF to the customer by email.
+
+Send an invoice notification to the administrator email.
+
+Track email delivery status.
+
+Keep historical invoices unchanged if business settings are subsequently edited.
+
+The generated PDF must closely match the original invoice layout.
+
+---
+
+# SECTION 17 — ABANDONED CHECKOUT AUTOMATION
+
+Track incomplete checkout sessions.
+
+When a known customer has entered checkout and abandoned the purchase, store the checkout information.
+
+Allow the admin to configure:
+
+- Reminder delay.
+- Email template.
+- WhatsApp template.
+- Reminder limits.
+- Follow-up intervals.
+- Enable/disable status.
+
+Send abandoned checkout notifications only when the customer has provided the necessary contact information and communication consent.
+
+Automatically cancel reminders after a completed payment.
+
+Track:
+
+- Abandoned checkouts.
+- Abandoned cart value.
+- Recovered checkouts.
+- Recovered revenue.
+- Notification delivery.
+
+Do not track or message unidentified visitors as if they were known customers.
+
+Do not send unsolicited WhatsApp marketing messages.
+
+---
+
+# SECTION 18 — CUSTOM PRINTING ENQUIRY AND QUOTATIONS
+
+Create a Request a Quote page.
+
+Customers must be able to upload their own artwork and describe printing requirements.
+
+Form fields:
+
+- Customer name.
+- Company name.
+- Email.
+- Mobile number.
+- Product selection.
+- Quantity.
+- Dimensions.
+- Material.
+- Printing type.
+- Colour requirements.
+- Finishing requirements.
+- Design requirements.
+- File uploads.
+- Delivery address.
+- City.
+- PIN code.
+- Map location.
+- Preferred delivery date.
+- Additional instructions.
+
+Support approved file formats such as PDF, CDR, PSD, AI, JPG and PNG.
+
+Validate file types, sizes and uploads.
+
+Quotation workflow:
+
+1. Customer submits enquiry.
+2. Create enquiry record.
+3. Generate unique reference number.
+4. Notify administrator.
+5. Admin reviews files and requirements.
+6. Admin prepares quotation.
+7. Admin enters quantity, material, rate, taxes and charges.
+8. Generate quotation PDF.
+9. Send quotation by email and WhatsApp.
+10. Customer accepts, rejects or requests changes.
+11. Admin converts accepted quotation into an order.
+
+Admin controls:
+
+- View enquiries.
+- Search.
+- Filter.
+- Download uploaded artwork.
+- Add internal notes.
+- Create quotations.
+- Edit quotations.
+- Duplicate quotations.
+- Send and resend.
+- Track quotation status.
+- Convert quotations into orders.
+
+Statuses:
+
+- New.
+- Under Review.
+- Awaiting Information.
+- Quotation Prepared.
+- Sent.
+- Accepted.
+- Rejected.
+- Converted to Order.
+- Closed.
+
+---
+
+# SECTION 19 — APPOINTMENTS
+
+Create a dedicated appointment booking system.
+
+Customer can:
+
+- Select appointment type.
+- Select date.
+- Select available time.
+- Enter contact details.
+- Explain requirements.
+- Submit booking.
+
+Admin can:
+
+- Configure appointment types.
+- Set availability.
+- View calendar.
+- Approve or reject.
+- Reschedule.
+- Cancel.
+- Add notes.
+- Prevent overlapping confirmed bookings.
+- Send notifications.
+
+---
+
+# SECTION 20 — CUSTOMER CRM
+
+Create a comprehensive CRM system.
+
+Store:
+
+- Customer name.
+- Email.
+- Mobile.
+- Company.
+- Address.
+- GSTIN, if provided.
+- Registration date.
+- Enquiries.
+- Quotations.
+- Orders.
+- Payments.
+- Invoices.
+- Total purchases.
+- Customer tags.
+- Communication preferences.
+- Follow-up notes.
+
+Admin features:
+
+- Customer search.
+- Filters.
+- Customer profiles.
+- Purchase history.
+- Invoice history.
+- Quotation history.
+- Enquiry history.
+- Notes.
+- Export records.
+- Customer segmentation.
+- Repeat customer tracking.
+
+Never expose one customer's data to another.
+
+---
+
+# SECTION 21 — EMAIL AND WHATSAPP
+
+Email integration:
+
+Use Resend or an equivalent email provider.
+
+Create editable templates for:
+
+- Registration.
+- Email verification.
+- Password reset.
+- Order confirmation.
+- Payment confirmation.
+- Invoice delivery.
+- Digital product delivery.
+- Quotation.
+- Appointment.
+- Order updates.
+- Abandoned checkout.
+- Contact enquiries.
+
+WhatsApp integration:
+
+Use the official WhatsApp Business Platform or authorized provider.
+
+Support:
+- Order confirmation.
+- Payment confirmation.
+- Invoice notifications.
+- Digital download notifications.
+- Quotation delivery.
+- Appointment reminders.
+- Order updates.
+- Abandoned checkout notifications.
+
+The admin should be able to configure message templates.
+
+Track sent, delivered and failed statuses where provider support exists.
+
+Respect opt-in, approved template and messaging policies.
+
+Do not hardcode API credentials.
+
+---
+
+# SECTION 22 — PRIVATE ADMINISTRATOR DASHBOARD
+
+Create a comprehensive administrator dashboard at /admin.
+
+There must be exactly one authorized administrator account.
+
+Do not expose the admin login in public navigation.
+
+The admin dashboard must include:
+
+1. Dashboard Overview.
+2. Website Management.
+3. Page Editor.
+4. Navigation.
+5. Services.
+6. Physical Products.
+7. Digital Products.
+8. Product Categories.
+9. Downloads.
+10. Download Categories.
+11. Orders.
+12. Payments.
+13. Invoices.
+14. Customers.
+15. CRM.
+16. Quotations.
+17. Appointments.
+18. Employees.
+19. Clients.
+20. Industries.
+21. Gallery.
+22. Portfolio.
+23. Reviews.
+24. Blog.
+25. SEO.
+26. Email Templates.
+27. WhatsApp Templates.
+28. Marketing Automation.
+29. Analytics.
+30. Reports.
+31. Business Settings.
+32. GST Settings.
+33. Invoice Settings.
+34. Bank Details.
+35. Integrations.
+36. Activity Logs.
+37. Security Settings.
+
+Dashboard requirements:
+
+- Sidebar navigation.
+- Search.
+- Notifications.
+- Quick actions.
+- Tables.
+- Filters.
+- Pagination.
+- Forms.
+- Charts.
+- Confirmation dialogs.
+- Loading states.
+- Error states.
+- Success messages.
+
+Every dashboard module must connect to actual Firestore data.
+
+---
+
+# SECTION 23 — VISUAL WEBSITE BUILDER
+
+Create a custom visual CMS within the admin dashboard.
+
+This is a major requirement.
+
+The admin should be able to manage all public webpages without changing source code.
+
+Features:
+
+- Create pages.
+- Edit pages.
+- Delete pages.
+- Duplicate pages.
+- Add sections.
+- Remove sections.
+- Drag-and-drop section arrangement.
+- Change section order.
+- Edit text.
+- Change headings.
+- Upload and replace images.
+- Edit buttons.
+- Change links.
+- Change backgrounds.
+- Change colours.
+- Change fonts.
+- Change typography sizes.
+- Change spacing.
+- Select layouts.
+- Preview desktop.
+- Preview mobile.
+- Save drafts.
+- Publish.
+- Unpublish.
+- Configure page SEO.
+
+Create reusable section components:
+
+- Hero.
+- Text and image.
+- Service grid.
+- Product grid.
+- Client logos.
+- Testimonials.
+- Gallery.
+- Statistics.
+- FAQ.
+- Contact.
+- Call to action.
+- Custom content.
+
+Store page structures and content in Firestore.
+
+Render public pages dynamically from published content.
+
+Create safe structured component schemas. Do not execute arbitrary administrator-supplied JavaScript or HTML.
+
+Support both visual editing and structured content forms.
+
+---
+
+# SECTION 24 — SALES ANALYTICS AND REPORTING
+
+Create a business analytics dashboard.
+
+Display:
+
+- Total sales.
+- Gross revenue.
+- Net revenue.
+- Collections.
+- Pending payments.
+- Failed payments.
+- Refunds.
+- Total orders.
+- New customers.
+- Returning customers.
+- Total enquiries.
+- Pending quotations.
+- Accepted quotations.
+- Conversion rate.
+- Abandoned carts.
+- Recovered sales.
+- Best-selling products.
+- Top customers.
+- Sales by category.
+- Sales by month.
+- Yearly revenue.
+
+Charts:
+
+- Daily sales.
+- Weekly sales.
+- Monthly sales.
+- Yearly sales.
+- Revenue by product.
+- Revenue by category.
+- Customer acquisition.
+
+Filters:
+- Today.
+- Last 7 days.
+- Last 30 days.
+- Current month.
+- Previous month.
+- Current year.
+- Custom range.
+
+Export reports in CSV, Excel and PDF where appropriate.
+
+Distinguish revenue, collections, pending payments, refunds, taxes, expenses and profit.
+
+Never label gross revenue as profit.
+
+---
+
+# SECTION 25 — BUSINESS SETTINGS
+
+Create a business settings module.
+
+Editable information:
+
+- Business name.
+- Legal name.
+- Proprietor.
+- GSTIN.
+- Address.
+- Phone.
+- Email.
+- Website.
+- Working hours.
+- Logo.
+- Bank details.
+- IFSC.
+- Branch.
+- Invoice settings.
+- Tax settings.
+- Social links.
+- Google Maps.
+- Notification settings.
+
+Do not invent missing bank or registration information.
+
+Protect confidential settings.
+
+---
+
+# SECTION 26 — DG COMPUTERS AND SNÃTAK.DEV
+
+Create two separate promotional webpages.
+
+DG Computers:
+
+Tagline: A Complete Solution.
+
+Create a dedicated branded page describing the business, services, gallery and contact information.
+
+snãtak.dev:
+
+Create a separate page introducing the technology startup, its identity, projects, vision and offerings.
+
+Do not mix these businesses into Lakshmi Printers' service listings.
+
+Admin must be able to edit both pages.
+
+---
+
+# SECTION 27 — SEO AND DIGITAL MARKETING
+
+Implement complete technical SEO.
+
+Features:
+
+- Unique page titles.
+- Meta descriptions.
+- SEO-friendly URLs.
+- Canonical URLs.
+- XML sitemap.
+- Robots.txt.
+- Open Graph.
+- Social sharing metadata.
+- Image alt text.
+- Internal linking.
+- Breadcrumbs.
+- Structured data.
+- LocalBusiness schema.
+- Organization schema.
+- Product schema where appropriate.
+- Article schema.
+- FAQ schema where appropriate.
+
+Integrate:
+
+- Google Search Console.
+- Google Analytics.
+- Google Maps.
+
+Create a dynamic blog management system.
+
+Allow the admin to create and publish articles with:
+
+- Title.
+- Slug.
+- Content.
+- Featured image.
+- Category.
+- Tags.
+- SEO title.
+- Meta description.
+- Publication date.
+- Author.
+
+Create useful local landing pages for genuinely served areas, including Medchal and Hyderabad.
+
+Avoid duplicate content and artificial location pages.
+
+Optimize mobile performance, image sizes, loading speed, accessibility and Core Web Vitals.
+
+---
+
+# SECTION 28 — DATABASE ARCHITECTURE
+
+Use Firestore as the persistent application database.
+
+Design structured collections for:
+
+- adminUsers
+- customerProfiles
+- businessSettings
+- pages
+- pageSections
+- navigation
+- services
+- physicalProducts
+- digitalProducts
+- productCategories
+- productFiles
+- downloadCategories
+- downloadFiles
+- downloadLogs
+- orders
+- orderItems
+- payments
+- invoices
+- invoiceItems
+- carts
+- cartItems
+- enquiries
+- quotations
+- quotationItems
+- appointments
+- employees
+- clients
+- industries
+- galleryCategories
+- galleryImages
+- portfolioProjects
+- testimonials
+- blogPosts
+- emailTemplates
+- whatsappTemplates
+- notifications
+- abandonedCheckouts
+- consentRecords
+- expenses
+- activityLogs
+
+Use:
+- Unique IDs.
+- Proper document relationships.
+- Server timestamps.
+- Numeric monetary values in integer paise.
+- Atomic transactions.
+- Unique invoice numbering.
+- Idempotency keys.
+- Pagination.
+- Query indexes.
+- Auditable status changes.
+
+Design Firestore queries and indexes before implementing the UI.
+
+Avoid unbounded collection reads.
+
+Use batch operations where appropriate.
+
+Do not store large binary files directly in Firestore. Store them in secure object storage and keep their metadata in Firestore.
+
+Preserve historical order and invoice records.
+
+---
+
+# SECTION 29 — STORAGE AND FILE SECURITY
+
+Create storage areas for:
+
+1. Public website images.
+2. Gallery images.
+3. Client logos.
+4. Employee photographs.
+5. Free downloads.
+6. Paid digital products.
+7. Customer-uploaded artwork.
+8. Generated invoices.
+9. Quotations.
+10. Internal documents.
+
+Public resources may be publicly accessible where intended.
+
+Paid products, invoices, customer uploads and internal documents must be private.
+
+Implement secure server-side authorization and short-lived signed URLs.
+
+Validate:
+
+- File extensions.
+- MIME types.
+- File size.
+- Upload ownership.
+- Download permissions.
+
+Prevent unauthorized direct access.
+
+Do not trust file extensions alone.
+
+---
+
+# SECTION 30 — SECURITY AND RELIABILITY
+
+This is a real business application.
+
+Implement:
+
+- Firebase Authentication.
+- Server-side admin authorization.
+- Custom claims or equivalent trusted role checks.
+- Firestore Security Rules.
+- Storage Security Rules.
+- Server-side input validation.
+- Rate limiting.
+- Secure sessions.
+- Razorpay signature verification.
+- Webhook verification.
+- Idempotent payment processing.
+- Secure download authorization.
+- File validation.
+- Audit logs.
+- Error monitoring.
+- Database backup strategy.
+- Privacy controls.
+- Consent records.
+
+Customers may only access their own records.
+
+Never expose admin data through public queries.
+
+Never trust client-side role values.
+
+Never expose secrets in frontend code.
+
+Do not claim the application is production-secure before testing the security rules and server endpoints.
+
+---
+
+# SECTION 31 — UI AND RESPONSIVE DESIGN
+
+Create an exceptionally professional, polished website.
+
+Public website:
+- Premium corporate appearance.
+- White-based visual identity.
+- Brand-red highlights.
+- Navy-blue secondary elements.
+- Professional typography.
+- Excellent photography.
+- Consistent spacing.
+- Clear navigation.
+- Elegant buttons.
+- Subtle animations.
+- Professional product layouts.
+- Accessible forms.
+
+Admin dashboard:
+- Functional.
+- Clean.
+- Efficient.
+- Professional.
+- Easy to navigate.
+- Data-oriented.
+- Responsive.
+
+Test:
+- Small mobile screens.
+- Standard smartphones.
+- Tablets.
+- Laptops.
+- Large desktop screens.
+
+Do not sacrifice usability for visual decoration.
+
+---
+
+# SECTION 32 — DEVELOPMENT AND IMPLEMENTATION STRATEGY
+
+Build the application systematically while preserving the complete architecture.
+
+Stage 1: Project initialization, design system, routing and all public webpages.
+
+Stage 2: Firebase setup, Firestore collections, Authentication and security rules.
+
+Stage 3: Private admin dashboard and dynamic CMS.
+
+Stage 4: Services, products, clients, employees, portfolio, reviews and downloads.
+
+Stage 5: Customer registration, customer dashboard and CRM.
+
+Stage 6: Digital marketplace, cart and checkout.
+
+Stage 7: Razorpay and payment verification.
+
+Stage 8: Official PDF invoice generation.
+
+Stage 9: Quotations, appointments and order management.
+
+Stage 10: Email and WhatsApp integration.
+
+Stage 11: Abandoned checkout automation.
+
+Stage 12: Analytics, reports and SEO.
+
+Stage 13: Security, performance and end-to-end testing.
+
+Maintain a project implementation checklist.
+
+Keep all completed features intact while implementing later modules.
+
+Do not replace working modules with mockups.
+
+Do not generate duplicate systems unnecessarily.
+
+Use reusable components and clean architecture.
+
+If external API credentials are unavailable, build the complete integration structure and configuration screens, clearly identify the missing credentials and continue with the remaining features.
+
+Do not fabricate successful payment, email, WhatsApp or invoice operations.
+
+---
+
+# SECTION 33 — FINAL ACCEPTANCE TESTS
+
+The application must pass these tests before production launch:
+
+1. Public pages work without customer login.
+2. Navigation works across all pages.
+3. Services and products load from Firestore.
+4. Physical products have no displayed prices.
+5. Digital products display their prices.
+6. Free downloads work without login.
+7. Admin can create categories and upload files.
+8. Admin can manage all website content.
+9. Admin can create new pages.
+10. Admin can edit page sections and publish updates.
+11. Only the authorized administrator can access /admin.
+12. Customer registration and login work.
+13. Customer data is securely stored.
+14. Buy Now works.
+15. Shopping cart works.
+16. Razorpay test payments work.
+17. Failed payments do not unlock products.
+18. Verified successful payments create orders.
+19. Paid files are accessible only to authorized buyers.
+20. The original invoice template is populated correctly.
+21. Invoice numbers are unique.
+22. Customers can download invoices.
+23. Admin can view and download invoices.
+24. Emails work with configured credentials.
+25. WhatsApp messages work with configured credentials and consent.
+26. Customers can submit printing enquiries.
+27. Admin can create and send quotations.
+28. Appointment booking works.
+29. CRM records persist.
+30. Sales analytics reflect actual transaction records.
+31. Abandoned checkout automation respects customer consent.
+32. Security rules prevent cross-customer data access.
+33. All pages work on mobile and desktop.
+34. SEO metadata is correctly generated.
+35. No important buttons are non-functional placeholders.
+
+---
+
+# FINAL DEVELOPMENT INSTRUCTION
+
+First inspect and understand all supplied reference assets.
+
+Establish the complete architecture, database structure, route structure, reusable components and business logic.
+
+Then implement the complete Lakshmi Printers application using the native Google AI Studio full-stack environment.
+
+Do not stop at the homepage.
+
+Do not produce only a visual prototype.
+
+Do not omit complex features.
+
+Do not invent business information.
+
+Do not replace the official invoice template.
+
+Do not expose the administrator login or customer information.
+
+Build a complete, reliable and extensible business platform that Lakshmi Printers can use for real operations.
+
+Prioritize correctness, security, maintainability, professional branding, responsive design and SEO.
+
+Start development now.

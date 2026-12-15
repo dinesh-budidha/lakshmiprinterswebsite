@@ -1,0 +1,399 @@
+{
+  "entities": {
+    "BusinessSetting": {
+      "title": "BusinessSetting",
+      "description": "Editable official business configuration (split into public and private documents).",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string", "maxLength": 120 },
+        "legalName": { "type": "string", "maxLength": 120 },
+        "proprietor": { "type": "string", "maxLength": 120 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 400 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 120 },
+        "website": { "type": "string", "maxLength": 200 },
+        "workingHours": { "type": "string", "maxLength": 120 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "mapsEmbedUrl": { "type": "string", "maxLength": 800 },
+        "mapsDirectionsUrl": { "type": "string", "maxLength": 500 },
+        "stateCode": { "type": "string", "maxLength": 5 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessName", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator registry document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 150 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Private customer account and CRM profile (strictly isolated to owner and admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 150 },
+        "mobile": { "type": "string", "maxLength": 25 },
+        "company": { "type": "string", "maxLength": 160 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 400 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "pinCode": { "type": "string", "maxLength": 12 },
+        "country": { "type": "string", "maxLength": 60 },
+        "tags": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "whatsappOptIn": { "type": "boolean" },
+        "emailOptIn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "createdAt", "updatedAt"]
+    },
+    "PageDocument": {
+      "title": "PageDocument",
+      "description": "CMS webpage with structured sections for the Visual Website Builder.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 120, "pattern": "^[a-z0-9\\-/]+$" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "metaDescription": { "type": "string", "maxLength": 320 },
+        "sections": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "status", "sections", "updatedAt"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Physical printing service listing (never displays prices; uses Request a Quote).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 140 },
+        "slug": { "type": "string", "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "mainImage": { "type": "string", "maxLength": 500 },
+        "features": { "type": "array" },
+        "applications": { "type": "array" },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "metaDescription": { "type": "string", "maxLength": 320 },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "category", "description", "status", "updatedAt"]
+    },
+    "PhysicalProduct": {
+      "title": "PhysicalProduct",
+      "description": "Physical print product catalog item (no prices; quote-based).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 140 },
+        "slug": { "type": "string", "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "mainImage": { "type": "string", "maxLength": 500 },
+        "materials": { "type": "array" },
+        "sizes": { "type": "array" },
+        "customizations": { "type": "array" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "category", "description", "status", "updatedAt"]
+    },
+    "DigitalProduct": {
+      "title": "DigitalProduct",
+      "description": "Paid digital design template in the online marketplace (prices in integer paise).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "previewImage": { "type": "string", "maxLength": 500 },
+        "formats": { "type": "array" },
+        "pricePaise": { "type": "number" },
+        "discountPricePaise": { "type": "number" },
+        "gstRatePercent": { "type": "number" },
+        "hsnSac": { "type": "string", "maxLength": 20 },
+        "downloadLimit": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "category", "pricePaise", "status", "updatedAt"]
+    },
+    "ProductFile": {
+      "title": "ProductFile",
+      "description": "Private paid digital product file metadata (admin only; signed server downloads).",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "storageKey": { "type": "string", "maxLength": 400 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "fileName", "storageKey", "createdAt"]
+    },
+    "DownloadCategory": {
+      "title": "DownloadCategory",
+      "description": "Free public downloads library category.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
+        "description": { "type": "string", "maxLength": 400 },
+        "sortOrder": { "type": "number" },
+        "status": { "type": "string", "enum": ["published", "draft"] }
+      },
+      "required": ["name", "slug", "status"]
+    },
+    "DownloadFile": {
+      "title": "DownloadFile",
+      "description": "Free public downloadable resource metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "categorySlug": { "type": "string", "maxLength": 100 },
+        "format": { "type": "string", "maxLength": 20 },
+        "sizeLabel": { "type": "string", "maxLength": 40 },
+        "fileUrl": { "type": "string", "maxLength": 500 },
+        "downloadCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "categorySlug", "format", "status", "uploadedAt"]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Customer order record with integer paise financials.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 150 },
+        "customerPhone": { "type": "string", "maxLength": 25 },
+        "orderType": { "type": "string", "enum": ["digital", "physical"] },
+        "status": { "type": "string", "enum": ["pending", "paid", "failed", "processing", "ready", "completed", "refunded", "cancelled"] },
+        "subtotalPaise": { "type": "number" },
+        "taxPaise": { "type": "number" },
+        "totalPaise": { "type": "number" },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerId", "orderType", "status", "totalPaise", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Verified Razorpay or offline payment record.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "razorpayOrderId": { "type": "string", "maxLength": 120 },
+        "razorpayPaymentId": { "type": "string", "maxLength": 120 },
+        "amountPaise": { "type": "number" },
+        "method": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "captured", "failed", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerId", "amountPaise", "status", "createdAt"]
+    },
+    "InvoiceRecord": {
+      "title": "InvoiceRecord",
+      "description": "Immutable generated official Lakshmi Printers tax invoice.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "buyerName": { "type": "string", "maxLength": 160 },
+        "taxablePaise": { "type": "number" },
+        "cgstPaise": { "type": "number" },
+        "sgstPaise": { "type": "number" },
+        "igstPaise": { "type": "number" },
+        "totalPaise": { "type": "number" },
+        "pdfPath": { "type": "string", "maxLength": 400 },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceNumber", "orderId", "customerId", "totalPaise", "issuedAt"]
+    },
+    "EnquiryRecord": {
+      "title": "EnquiryRecord",
+      "description": "Custom physical printing quote enquiry submitted by a visitor or customer.",
+      "type": "object",
+      "properties": {
+        "referenceNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 150 },
+        "mobile": { "type": "string", "maxLength": 25 },
+        "productName": { "type": "string", "maxLength": 140 },
+        "quantity": { "type": "number" },
+        "status": { "type": "string", "enum": ["New", "Under Review", "Awaiting Information", "Quotation Prepared", "Sent", "Accepted", "Rejected", "Converted to Order", "Closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referenceNumber", "customerName", "email", "mobile", "productName", "status", "createdAt"]
+    },
+    "QuotationRecord": {
+      "title": "QuotationRecord",
+      "description": "Admin-prepared quotation linked to an enquiry.",
+      "type": "object",
+      "properties": {
+        "quotationNumber": { "type": "string", "maxLength": 40 },
+        "enquiryId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "totalPaise": { "type": "number" },
+        "status": { "type": "string", "enum": ["Quotation Prepared", "Sent", "Accepted", "Rejected", "Converted to Order", "Closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quotationNumber", "enquiryId", "customerName", "totalPaise", "status", "createdAt", "updatedAt"]
+    },
+    "AppointmentRecord": {
+      "title": "AppointmentRecord",
+      "description": "Customer consultation / print proof appointment booking.",
+      "type": "object",
+      "properties": {
+        "bookingRef": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 150 },
+        "mobile": { "type": "string", "maxLength": 25 },
+        "appointmentType": { "type": "string", "maxLength": 100 },
+        "date": { "type": "string", "maxLength": 20 },
+        "timeSlot": { "type": "string", "maxLength": 30 },
+        "requirements": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Rescheduled", "Completed", "Cancelled", "Rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingRef", "customerName", "mobile", "appointmentType", "date", "timeSlot", "status", "createdAt"]
+    },
+    "EmployeeProfile": {
+      "title": "EmployeeProfile",
+      "description": "Editable team member profile.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 100 },
+        "biography": { "type": "string", "maxLength": 1500 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["name", "designation", "active"]
+    },
+    "ClientCompany": {
+      "title": "ClientCompany",
+      "description": "Client organization served by Lakshmi Printers (published only with permission).",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "industry": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 120 },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] }
+      },
+      "required": ["companyName", "slug", "industry", "status"]
+    },
+    "TestimonialReview": {
+      "title": "TestimonialReview",
+      "description": "Customer review requiring admin approval before public display.",
+      "type": "object",
+      "properties": {
+        "customerName": { "type": "string", "maxLength": 120 },
+        "company": { "type": "string", "maxLength": 140 },
+        "rating": { "type": "number" },
+        "review": { "type": "string", "maxLength": 1500 },
+        "verifiedPurchase": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerName", "rating", "review", "status", "createdAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "SEO blog article managed by the administrator.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "slug": { "type": "string", "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "maxLength": 80 },
+        "excerpt": { "type": "string", "maxLength": 400 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "author": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "content", "status", "publishedAt"]
+    },
+    "GenericAdminDoc": {
+      "title": "GenericAdminDoc",
+      "description": "Structured record for admin-managed operational collections (templates, logs, expenses, gallery, portfolio, industries).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    }
+  },
+  "firestore": {
+    "/businessSettings/{settingId}": { "schema": "BusinessSetting", "description": "Public vs private business configuration documents." },
+    "/adminUsers/{adminId}": { "schema": "AdminUser", "description": "Authorized administrator registry." },
+    "/customerProfiles/{userId}": { "schema": "CustomerProfile", "description": "Customer accounts and CRM records (owner/admin only)." },
+    "/pages/{pageId}": { "schema": "PageDocument", "description": "CMS and visual builder webpages." },
+    "/navigation/{navId}": { "schema": "GenericAdminDoc", "description": "Public header and footer navigation configuration." },
+    "/services/{serviceId}": { "schema": "ServiceItem", "description": "Physical printing services catalog." },
+    "/physicalProducts/{productId}": { "schema": "PhysicalProduct", "description": "Physical print products catalog." },
+    "/digitalProducts/{productId}": { "schema": "DigitalProduct", "description": "Paid digital design marketplace products." },
+    "/productCategories/{categoryId}": { "schema": "GenericAdminDoc", "description": "Product taxonomy categories." },
+    "/productFiles/{fileId}": { "schema": "ProductFile", "description": "Private paid digital product file references." },
+    "/downloadCategories/{categoryId}": { "schema": "DownloadCategory", "description": "Free download library categories." },
+    "/downloadFiles/{fileId}": { "schema": "DownloadFile", "description": "Free public downloadable files." },
+    "/downloadLogs/{logId}": { "schema": "GenericAdminDoc", "description": "Audit logs of digital product downloads." },
+    "/carts/{userId}": { "schema": "GenericAdminDoc", "description": "Authenticated customer persistent shopping cart." },
+    "/orders/{orderId}": { "schema": "OrderRecord", "description": "Digital and physical print orders." },
+    "/payments/{paymentId}": { "schema": "PaymentRecord", "description": "Razorpay and verified payment records." },
+    "/invoices/{invoiceId}": { "schema": "InvoiceRecord", "description": "Immutable generated official tax invoices." },
+    "/enquiries/{enquiryId}": { "schema": "EnquiryRecord", "description": "Custom printing quote enquiries." },
+    "/quotations/{quotationId}": { "schema": "QuotationRecord", "description": "Prepared quotations for printing enquiries." },
+    "/appointments/{appointmentId}": { "schema": "AppointmentRecord", "description": "Customer consultation appointments." },
+    "/employees/{employeeId}": { "schema": "EmployeeProfile", "description": "Team directory managed by admin." },
+    "/clients/{clientId}": { "schema": "ClientCompany", "description": "Client showcase directory." },
+    "/industries/{industryId}": { "schema": "GenericAdminDoc", "description": "Industries served taxonomy." },
+    "/galleryCategories/{categoryId}": { "schema": "GenericAdminDoc", "description": "Gallery categories." },
+    "/galleryImages/{imageId}": { "schema": "GenericAdminDoc", "description": "Gallery photographs and specimens." },
+    "/portfolioProjects/{projectId}": { "schema": "GenericAdminDoc", "description": "Portfolio case studies." },
+    "/testimonials/{reviewId}": { "schema": "TestimonialReview", "description": "Customer reviews with moderation status." },
+    "/blogPosts/{postId}": { "schema": "BlogPost", "description": "Blog articles and local SEO guides." },
+    "/emailTemplates/{templateId}": { "schema": "GenericAdminDoc", "description": "Editable transactional email templates." },
+    "/whatsappTemplates/{templateId}": { "schema": "GenericAdminDoc", "description": "Editable WhatsApp Business templates." },
+    "/notifications/{notificationId}": { "schema": "GenericAdminDoc", "description": "Email/WhatsApp notification delivery logs." },
+    "/abandonedCheckouts/{checkoutId}": { "schema": "GenericAdminDoc", "description": "Consent-verified abandoned checkout records." },
+    "/consentRecords/{recordId}": { "schema": "GenericAdminDoc", "description": "Customer communication consent audit records." },
+    "/expenses/{expenseId}": { "schema": "GenericAdminDoc", "description": "Admin expense ledger for net profit calculation." },
+    "/activityLogs/{logId}": { "schema": "GenericAdminDoc", "description": "Administrative audit trail." }
+  }
+}

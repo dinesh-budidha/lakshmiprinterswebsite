@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-brand-red: #D6231F;
+  --color-brand-red-dark: #B11B18;
+  --color-brand-navy: #0B4A99;
+  --color-brand-indigo: #1A1A5E;
+  --color-cmyk-cyan: #00AEEF;
+  --color-cmyk-magenta: #EC008C;
+  --color-cmyk-yellow: #FACC15;
+  --color-cmyk-key: #18181B;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Signature subtle 4-colour CMYK registration bar matching the official LP logo */
+.cmyk-rule {
+  background: linear-gradient(
+    90deg,
+    #00AEEF 0%,
+    #00AEEF 25%,
+    #EC008C 25%,
+    #EC008C 50%,
+    #FACC15 50%,
+    #FACC15 75%,
+    #18181B 75%,
+    #18181B 100%
+  );
+}
