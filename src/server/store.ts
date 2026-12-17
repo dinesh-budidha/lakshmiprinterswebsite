@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   AbandonedCheckout,
@@ -105,9 +106,23 @@ export interface ServerDatabase {
   };
 }
 
-export const DATA_DIR = process.env.LP_DATA_DIR
-  ? path.resolve(process.env.LP_DATA_DIR)
-  : path.resolve(process.cwd(), 'data');
+function resolveDataDir(): string {
+  if (process.env.LP_DATA_DIR) {
+    return path.resolve(process.env.LP_DATA_DIR);
+  }
+  if (process.env.VERCEL === '1' || process.env.VERCEL_ENV) {
+    return path.join(os.tmpdir(), 'lakshmi-printers-data');
+  }
+  const localDir = path.resolve(process.cwd(), 'data');
+  try {
+    fs.mkdirSync(localDir, { recursive: true });
+    return localDir;
+  } catch {
+    return path.join(os.tmpdir(), 'lakshmi-printers-data');
+  }
+}
+
+export const DATA_DIR = resolveDataDir();
 export const STORE_FILE = path.join(DATA_DIR, 'store.json');
 export const PUBLIC_UPLOAD_DIR = path.join(DATA_DIR, 'storage', 'public');
 export const PRIVATE_UPLOAD_DIR = path.join(DATA_DIR, 'storage', 'private');
@@ -228,31 +243,89 @@ export function verifyPassword(password: string, salt: string, expectedHash: str
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// In-memory admin session token store (server-verified Bearer token; never written to localStorage)
+// Admin session store: supports both in-memory tracking and HMAC-SHA256 stateless
+// verification across serverless instances (never written to browser storage).
 const adminSessions = new Map<string, { email: string; expiresAt: number }>();
+const revokedAdminTokens = new Set<string>();
+const fallbackEphemeralSecret = crypto.randomBytes(32).toString('hex');
+
+function getAdminSessionSecret(): string {
+  const configured =
+    process.env.ADMIN_SESSION_SECRET ||
+    process.env.DOWNLOAD_SIGNING_SECRET ||
+    process.env.ADMIN_PASSCODE ||
+    '';
+  if (configured.trim().length > 0) {
+    return crypto.createHash('sha256').update(`lp-admin-session:${configured}`).digest('hex');
+  }
+  return fallbackEphemeralSecret;
+}
 
 export function issueAdminSession(email: string): string {
-  const token = crypto.randomBytes(32).toString('hex');
-  adminSessions.set(token, {
-    email,
-    expiresAt: Date.now() + 8 * 60 * 60 * 1000, // 8 hours
-  });
+  const expiresAt = Date.now() + 8 * 60 * 60 * 1000; // 8 hours
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ email, exp: expiresAt, jti: crypto.randomUUID() }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getAdminSessionSecret())
+    .update(payloadB64)
+    .digest('base64url');
+  const token = `lpadm.${payloadB64}.${sig}`;
+  adminSessions.set(token, { email, expiresAt });
   return token;
 }
 
 export function validateAdminSession(token: string | undefined): { valid: boolean; email?: string } {
-  if (!token) return { valid: false };
+  if (!token || revokedAdminTokens.has(token)) return { valid: false };
+
   const sess = adminSessions.get(token);
-  if (!sess) return { valid: false };
-  if (Date.now() > sess.expiresAt) {
-    adminSessions.delete(token);
+  if (sess) {
+    if (Date.now() > sess.expiresAt) {
+      adminSessions.delete(token);
+      return { valid: false };
+    }
+    return { valid: true, email: sess.email };
+  }
+
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'lpadm') {
     return { valid: false };
   }
-  return { valid: true, email: sess.email };
+  const [, payloadB64, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getAdminSessionSecret())
+    .update(payloadB64)
+    .digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { valid: false };
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      email?: string;
+      exp?: number;
+    };
+    if (!parsed.email || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+      return { valid: false };
+    }
+    return { valid: true, email: parsed.email };
+  } catch {
+    return { valid: false };
+  }
 }
 
 export function revokeAdminSession(token: string | undefined): void {
-  if (token) adminSessions.delete(token);
+  if (token) {
+    adminSessions.delete(token);
+    revokedAdminTokens.add(token);
+    if (revokedAdminTokens.size > 1000) {
+      const oldest = revokedAdminTokens.values().next().value;
+      if (oldest) revokedAdminTokens.delete(oldest);
+    }
+  }
 }
 
 export function resolveSafeFilePath(baseDir: string, relativeName: string): string | null {

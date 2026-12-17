@@ -5,6 +5,8 @@ import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import { SeoHead } from '../components/SeoHead';
 import { Breadcrumbs } from '../components/Breadcrumbs';
+import { DeliveryAddressAutocomplete } from '../components/maps/DeliveryAddressAutocomplete';
+import { LakshmiStudioMap } from '../components/maps/LakshmiStudioMap';
 import { formatINR } from '../lib/gst';
 
 export function RequestQuotePage() {
@@ -286,7 +288,22 @@ export function RequestQuotePage() {
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-3">
                 <label htmlFor="q-addr" className="block text-xs font-semibold text-slate-700">Delivery Address</label>
-                <input id="q-addr" value={form.deliveryAddress} onChange={(e) => setForm({ ...form, deliveryAddress: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+                <DeliveryAddressAutocomplete
+                  id="q-addr"
+                  value={form.deliveryAddress}
+                  onChange={(val) => setForm((prev) => ({ ...prev, deliveryAddress: val }))}
+                  onAddressSelect={(addr) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      deliveryAddress: addr.streetAddress || addr.formattedAddress,
+                      city: addr.city || prev.city,
+                      pinCode: addr.pinCode || prev.pinCode,
+                      mapLocation: addr.googleMapsURI || prev.mapLocation,
+                    }))
+                  }
+                  placeholder="Start typing delivery street, landmark, or area in Telangana / India..."
+                  className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
               </div>
               <div>
                 <label htmlFor="q-city" className="block text-xs font-semibold text-slate-700">City</label>
@@ -570,14 +587,7 @@ export function ContactPage() {
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-lg overflow-hidden h-64">
-            <iframe
-              title="Lakshmi Printers Google Map"
-              src={settings.mapsEmbedUrl}
-              loading="lazy"
-              className="w-full h-full border-0"
-            />
-          </div>
+          <LakshmiStudioMap settings={settings} heightClass="h-[280px] sm:h-[320px]" />
         </div>
 
         <div className="lg:col-span-7 border border-slate-200 rounded-lg p-6 sm:p-8 bg-white">

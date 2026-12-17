@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Download,
   FileText,
@@ -186,24 +187,40 @@ export function AdminOrdersPage() {
                       </select>
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      {o.invoiceId ? (
-                        <button
-                          type="button"
-                          onClick={() => openSignedDownload('invoice', o.invoiceId!)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#1A1A5E] text-white text-xs font-medium hover:bg-[#0B4A99]"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          {o.invoiceNumber || 'PDF'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => generateInvoice(o.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
-                        >
-                          Generate Invoice
-                        </button>
-                      )}
+                      <div className="inline-flex items-center gap-1.5">
+                        {o.billing.email && (
+                          <Link
+                            to={`/admin/gmail?${new URLSearchParams({
+                              to: o.billing.email,
+                              subject: `Order ${o.orderNumber} Update — Lakshmi Printers`,
+                              body: `Dear ${o.billing.fullName},\n\nRegarding your order ${o.orderNumber} (${formatINR(o.totalPaise)}, Status: ${o.status}):\n\nThank you for printing with Lakshmi Printers, Medchal.`,
+                            }).toString()}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                            title="Compose customer email in Gmail"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-[#0B4A99]" />
+                            Email
+                          </Link>
+                        )}
+                        {o.invoiceId ? (
+                          <button
+                            type="button"
+                            onClick={() => openSignedDownload('invoice', o.invoiceId!)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#1A1A5E] text-white text-xs font-medium hover:bg-[#0B4A99]"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            {o.invoiceNumber || 'PDF'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => generateInvoice(o.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                          >
+                            Generate Invoice
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -794,13 +811,29 @@ export function AdminQuotationsPage() {
                       </select>
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openQuoteBuilder(enq)}
-                        className="px-3 py-1.5 rounded-md bg-[#1A1A5E] hover:bg-[#0B4A99] text-white text-xs font-semibold"
-                      >
-                        Build Quotation
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {enq.email && (
+                          <Link
+                            to={`/admin/gmail?${new URLSearchParams({
+                              to: enq.email,
+                              subject: `Enquiry ${enq.referenceNumber} — ${enq.productName} | Lakshmi Printers`,
+                              body: `Dear ${enq.customerName},\n\nThank you for your printing enquiry (${enq.referenceNumber}) for ${enq.quantity} × ${enq.productName}.\n\nWarm regards,\nLakshmi Printers, Medchal`,
+                            }).toString()}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                            title="Reply via Gmail"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-[#0B4A99]" />
+                            Email
+                          </Link>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openQuoteBuilder(enq)}
+                          className="px-3 py-1.5 rounded-md bg-[#1A1A5E] hover:bg-[#0B4A99] text-white text-xs font-semibold"
+                        >
+                          Build Quotation
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -854,6 +887,20 @@ export function AdminQuotationsPage() {
                     <td className="px-5 py-3.5 text-xs font-semibold text-[#1A1A5E]">{q.status}</td>
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-2">
+                        {q.customerEmail && (
+                          <Link
+                            to={`/admin/gmail?${new URLSearchParams({
+                              to: q.customerEmail,
+                              subject: `Quotation ${q.quotationNumber} (${formatINR(q.totalPaise)}) — Lakshmi Printers`,
+                              body: `Dear ${q.customerName},\n\nPlease review Quotation ${q.quotationNumber} (Total Incl. GST: ${formatINR(q.totalPaise)}, Valid Until: ${q.validUntil}).\n\nReply to confirm artwork approval and advance payment.\n\nWarm regards,\nLakshmi Printers, Medchal`,
+                            }).toString()}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                            title="Follow up via Gmail"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-[#0B4A99]" />
+                            Gmail
+                          </Link>
+                        )}
                         <button
                           type="button"
                           onClick={() => openSignedDownload('quotation', q.id)}

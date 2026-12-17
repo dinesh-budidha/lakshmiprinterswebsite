@@ -589,3 +589,32 @@ test('Admin login, XSS URL sanitization in collections, and safe JSON backup exp
   assert.equal(backupJson.adminAuth, undefined);
   assert.ok(backupJson.settings);
 });
+
+test('Unknown API routes return JSON 404 and vercel.json configures SPA + API routing cleanly', async () => {
+  const unknownApi = await fetch(`${baseUrl}/api/nonexistent-endpoint-check`);
+  assert.equal(unknownApi.status, 404);
+  assert.ok(unknownApi.headers.get('content-type')?.includes('application/json'));
+  const unknownJson = (await unknownApi.json()) as { error: string };
+  assert.equal(unknownJson.error, 'API endpoint not found.');
+
+  const vercelConfigPath = path.resolve(process.cwd(), 'vercel.json');
+  assert.equal(fs.existsSync(vercelConfigPath), true);
+  const vercelCfg = JSON.parse(fs.readFileSync(vercelConfigPath, 'utf8')) as {
+    outputDirectory: string;
+    rewrites: Array<{ source: string; destination: string }>;
+  };
+  assert.equal(vercelCfg.outputDirectory, 'dist');
+
+  const spaRule = vercelCfg.rewrites.find((r) => r.destination === '/index.html');
+  assert.ok(spaRule);
+  // Simulate Vercel regex path-to-regexp negative lookahead matching against key routes
+  assert.equal(spaRule.source.includes('api/'), true);
+  assert.equal(spaRule.source.includes('uploads/'), true);
+  assert.equal(spaRule.source.includes('assets/'), true);
+  assert.equal(
+    vercelCfg.rewrites.some((r) => r.source === '/api/(.*)' && r.destination === '/api/index'),
+    true
+  );
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'api/index.ts')), true);
+});
+

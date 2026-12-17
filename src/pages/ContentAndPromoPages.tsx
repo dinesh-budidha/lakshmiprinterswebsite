@@ -6,6 +6,7 @@ import { SeoHead } from '../components/SeoHead';
 import { Breadcrumbs } from '../components/Breadcrumbs';
 import { FAQ_ITEMS } from '../data/seedData';
 import { isSafeHref } from '../lib/security';
+import { NotFoundPage } from './NotFoundPage';
 
 export function DownloadsPage() {
   const { category } = useParams();
@@ -314,12 +315,45 @@ export function LegalPolicyPage({ type }: { type: 'privacy' | 'terms' | 'refund'
           <>
             <p>We collect only the customer contact, billing, artwork, and communication consent information necessary to process printing quotations, digital product orders, GST tax invoices, and appointments.</p>
             <p>Customer profiles, orders, invoices, and uploaded artwork are strictly isolated to the account owner and authorized administrator. We never sell customer data or message customers via WhatsApp without documented opt-in consent.</p>
+            <p>
+              Our interactive studio locator, driving route planner, and address autocomplete features use Google Maps Platform services. By using map and address search features on this site, you agree to be bound by the{' '}
+              <a
+                href="https://policies.google.com/privacy?utm_campaign=gmp_mcp_codeassist_v1_aistudio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0B4A99] underline"
+              >
+                Google Privacy Policy
+              </a>
+              .
+            </p>
           </>
         )}
         {type === 'terms' && (
           <>
             <p>Physical printing orders are governed by the approved quotation, artwork proof, and payment terms. Interest rate at 24% per annum applies on overdue B2B credit deliveries after 30 days as stated on our official Tax Invoice. All disputes are subject to Hyderabad Jurisdiction.</p>
             <p>Digital products purchased from our marketplace grant a commercial print license to the verified buyer and may not be redistributed or resold as stock files.</p>
+            <p>
+              This website integrates Google Maps features and content. Use of interactive maps, route directions, and address autocomplete is subject to the{' '}
+              <a
+                href="https://maps.google.com/help/terms_maps/?utm_campaign=gmp_mcp_codeassist_v1_aistudio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0B4A99] underline"
+              >
+                Google Maps/Google Earth Additional Terms of Service
+              </a>{' '}
+              and the{' '}
+              <a
+                href="https://policies.google.com/privacy?utm_campaign=gmp_mcp_codeassist_v1_aistudio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0B4A99] underline"
+              >
+                Google Privacy Policy
+              </a>
+              .
+            </p>
           </>
         )}
         {type === 'refund' && (
@@ -345,15 +379,7 @@ export function CustomCmsPage() {
   const page = data.pages.find((p) => p.slug === `/${slug}` || p.slug === slug);
 
   if (!page) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-20 text-center">
-        <h1 className="text-3xl font-extrabold text-slate-950 font-display">Page Not Found</h1>
-        <p className="mt-3 text-slate-600">The page you requested does not exist or is currently unpublished.</p>
-        <Link to="/" className="mt-6 inline-block px-5 py-2.5 text-sm font-semibold text-white bg-[#D6231F] rounded-md">
-          Return to Homepage
-        </Link>
-      </div>
-    );
+    return <NotFoundPage />;
   }
 
   return (

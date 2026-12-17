@@ -30,6 +30,7 @@ import {
   RefreshCw,
   Menu,
   X,
+  Mail,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { FinancialAnalyticsSummary, DateRangeFilter } from '../../lib/analytics';
@@ -176,6 +177,7 @@ const NAV_GROUPS = [
     label: 'Sales & CRM',
     items: [
       { to: '/admin/quotations', label: 'Enquiries & Quotes', icon: ClipboardList },
+      { to: '/admin/gmail', label: 'Gmail Inbox & Dispatch', icon: Mail },
       { to: '/admin/appointments', label: 'Appointments', icon: CalendarClock },
       { to: '/admin/customers', label: 'Customers', icon: Users },
       { to: '/admin/crm', label: 'CRM & Recovery', icon: UserCheck },
@@ -409,23 +411,27 @@ export function AdminLayout() {
 
         {/* Main Workspace */}
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="h-16 bg-white border-b border-[#E2E8F0] px-4 lg:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
-            <div className="flex items-center gap-3 min-w-0">
+          <header className="h-16 bg-white border-b border-[#E2E8F0] px-3 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-md border border-[#E2E8F0] text-[#334155]"
+                className="lg:hidden p-2 rounded-md border border-[#E2E8F0] text-[#334155] shrink-0"
                 aria-label="Open admin menu"
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <div className="min-w-0">
-                <div className="text-xs text-[#64748B]">Admin Console / {currentNavLabel}</div>
-                <h1 className="text-base font-bold text-[#0F172A] truncate">{currentNavLabel}</h1>
+              <div className="min-w-0 flex-1">
+                <div className="hidden sm:block text-xs text-[#64748B] truncate">
+                  Admin Console / {currentNavLabel}
+                </div>
+                <h1 className="text-sm sm:text-base font-bold text-[#0F172A] truncate">
+                  {currentNavLabel}
+                </h1>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={async () => {
@@ -433,16 +439,18 @@ export function AdminLayout() {
                   await refreshData();
                   showToast('Synced latest store & public website data');
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                aria-label="Refresh console data"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
+                <span className="hidden sm:inline">Refresh</span>
               </button>
               <Link
                 to="/"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1A1A5E] hover:bg-[#0B4A99] text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md bg-[#1A1A5E] hover:bg-[#0B4A99] text-white text-xs font-semibold"
               >
-                View Live Site
+                <span className="sm:hidden">Site</span>
+                <span className="hidden sm:inline">View Live Site</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
             </div>

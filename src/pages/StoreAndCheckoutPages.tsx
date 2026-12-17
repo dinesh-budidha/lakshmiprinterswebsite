@@ -17,6 +17,7 @@ import { auth } from '../lib/firebase';
 import { SeoHead } from '../components/SeoHead';
 import { Breadcrumbs } from '../components/Breadcrumbs';
 import { PrintSpecimenVisual } from '../components/PrintSpecimenVisual';
+import { DeliveryAddressAutocomplete } from '../components/maps/DeliveryAddressAutocomplete';
 import { calculateInvoiceTotals, formatINR, INDIAN_STATES } from '../lib/gst';
 import type { InvoiceRecord, OrderRecord } from '../types/domain';
 
@@ -732,7 +733,25 @@ export function CheckoutPage() {
               </div>
               <div>
                 <label htmlFor="chk-addr" className="block text-xs font-semibold text-slate-700">Billing Address *</label>
-                <input id="chk-addr" required value={billing.address} onChange={(e) => setBilling({ ...billing, address: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+                <DeliveryAddressAutocomplete
+                  id="chk-addr"
+                  required
+                  value={billing.address}
+                  onChange={(val) => setBilling((prev) => ({ ...prev, address: val }))}
+                  onAddressSelect={(addr) =>
+                    setBilling((prev) => ({
+                      ...prev,
+                      address: addr.streetAddress || addr.formattedAddress,
+                      city: addr.city || prev.city,
+                      state: addr.stateName || prev.state,
+                      stateCode: addr.stateCode || prev.stateCode,
+                      pinCode: addr.pinCode || prev.pinCode,
+                      country: addr.country || prev.country,
+                    }))
+                  }
+                  placeholder="Start typing billing street, locality, or PIN code..."
+                  className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>

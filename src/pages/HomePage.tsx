@@ -17,6 +17,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { SeoHead } from '../components/SeoHead';
 import { PrintSpecimenVisual } from '../components/PrintSpecimenVisual';
+import { LakshmiStudioMap } from '../components/maps/LakshmiStudioMap';
 import { formatINR } from '../lib/gst';
 import { isSafeHref } from '../lib/security';
 import type { PageSection } from '../types/domain';
@@ -793,14 +794,8 @@ export function HomePage() {
                   </div>
                 </dl>
               </div>
-              <div className="lg:col-span-7 border border-slate-200 rounded-lg overflow-hidden bg-slate-50 min-h-[320px]">
-                <iframe
-                  title="Lakshmi Printers Medchal Location Map"
-                  src={settings.mapsEmbedUrl}
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                  className="w-full h-full min-h-[320px] border-0"
-                />
+              <div className="lg:col-span-7">
+                <LakshmiStudioMap settings={settings} heightClass="h-[340px] sm:h-[420px]" />
               </div>
             </div>
           </section>

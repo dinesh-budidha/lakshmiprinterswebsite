@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicLayout } from './components/PublicLayout';
+import { GMP_QUOTA_EVENT, GoogleMapsWrapper } from './components/maps/GoogleMapsWrapper';
 
 // Public & Customer Pages
 import { HomePage } from './pages/HomePage';
@@ -53,6 +54,7 @@ import {
   CustomerRegisterPage,
   CustomerAccountPage,
 } from './pages/CustomerAuthAndAccountPages';
+import { NotFoundPage } from './pages/NotFoundPage';
 
 // Private Admin Pages (Lazy-loaded so public visitors never download admin or chart bundles)
 const AdminLoginPage = lazy(() =>
@@ -115,6 +117,9 @@ const AdminNotificationsPage = lazy(() =>
 const AdminSettingsPage = lazy(() =>
   import('./pages/admin/AdminAnalyticsAndSettings').then((m) => ({ default: m.AdminSettingsPage }))
 );
+const AdminGmailPage = lazy(() =>
+  import('./pages/admin/AdminGmailPage').then((m) => ({ default: m.AdminGmailPage }))
+);
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -133,12 +138,37 @@ function PublicShell() {
 }
 
 export default function App() {
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener(GMP_QUOTA_EVENT, handleQuotaExceeded);
+    return () => window.removeEventListener(GMP_QUOTA_EVENT, handleQuotaExceeded);
+  }, []);
+
   return (
     <ErrorBoundary>
       <AppProvider>
-        <BrowserRouter>
-          <ScrollToTop />
-          <Routes>
+        <GoogleMapsWrapper>
+          {mapsQuotaExceeded && (
+            <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+              <span>
+                Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-amber-950 hover:text-amber-800"
+                >
+                  maps developer site
+                </a>{' '}
+                for instructions to update your account.
+              </span>
+            </div>
+          )}
+          <BrowserRouter>
+            <ScrollToTop />
+            <Routes>
             {/* Private Administrator Routes — isolated from PublicLayout & code-split */}
             <Route
               path="/admin/login"
@@ -169,6 +199,7 @@ export default function App() {
               <Route path="customers" element={<AdminCustomersCrmPage defaultTab="customers" />} />
               <Route path="crm" element={<AdminCustomersCrmPage defaultTab="abandoned" />} />
               <Route path="quotations" element={<AdminQuotationsPage />} />
+              <Route path="gmail" element={<AdminGmailPage />} />
               <Route path="appointments" element={<AdminAppointmentsPage />} />
               <Route path="employees" element={<AdminBrandCollectionPage mode="employees" />} />
               <Route path="clients" element={<AdminBrandCollectionPage mode="clients" />} />
@@ -234,10 +265,11 @@ export default function App() {
 
               {/* Dynamic Admin-Created CMS Pages */}
               <Route path="/:slug" element={<CustomCmsPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
-        </BrowserRouter>
+          </BrowserRouter>
+        </GoogleMapsWrapper>
       </AppProvider>
     </ErrorBoundary>
   );

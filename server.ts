@@ -2489,6 +2489,14 @@ export async function createApp(options: { attachVite?: boolean; httpServer?: ht
     return next();
   });
 
+  // Prevent unknown API or upload endpoints from ever returning SPA HTML
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+  app.all('/uploads/*', (_req, res) => {
+    res.status(404).json({ error: 'Requested file not found.' });
+  });
+
   // ---------------------------------------------------------------------------
   // VITE DEV MIDDLEWARE / PRODUCTION STATIC HOSTING
   // ---------------------------------------------------------------------------
