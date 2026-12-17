@@ -22,8 +22,18 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
         setCompanyMenuOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCompanyMenuOpen(false);
+        setMobileOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const isActive = (path: string) =>
@@ -103,14 +113,18 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 aria-expanded={companyMenuOpen}
+                aria-controls="company-dropdown-menu"
                 onClick={() => setCompanyMenuOpen((v) => !v)}
-                className="flex items-center gap-1 whitespace-nowrap shrink-0 py-1 text-slate-700 hover:text-[#1A1A5E] transition-colors"
+                className="flex items-center gap-1 whitespace-nowrap shrink-0 py-1 text-slate-700 hover:text-[#1A1A5E] focus-visible:outline-2 focus-visible:outline-[#0B4A99] rounded transition-colors"
               >
                 <span>Company</span>
                 <ChevronDown className="w-4 h-4" aria-hidden="true" />
               </button>
               {companyMenuOpen && (
-                <div className="absolute left-0 top-full mt-2 w-64 bg-white border border-slate-200 rounded-lg shadow-lg py-2 z-50 grid grid-cols-1">
+                <div
+                  id="company-dropdown-menu"
+                  className="absolute left-0 top-full mt-2 w-64 bg-white border border-slate-200 rounded-lg shadow-lg py-2 z-50 grid grid-cols-1"
+                >
                   {[
                     { to: '/about', label: 'About Lakshmi Printers' },
                     { to: '/team', label: 'Leadership & Team' },

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import express from 'express';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
@@ -27,6 +28,10 @@ import {
   verifyRazorpayWebhookSignature,
   createSignedDownloadToken,
   verifySignedDownloadToken,
+  createCheckoutSessionToken,
+  verifyCheckoutSessionToken,
+  sanitizeDownloadFilename,
+  isSafeHref,
 } from './src/lib/security';
 import { generateOfficialInvoicePdf, generateQuotationPdf, generateResourcePdf } from './src/lib/invoicePdf';
 import { computeBusinessAnalytics, type DateRangeFilter } from './src/lib/analytics';
@@ -41,13 +46,21 @@ const AUTHORIZED_ADMIN_EMAILS = new Set([
   'lakshmiprinters7977@gmail.com',
 ]);
 
-// Simple in-memory rate limiter for sensitive routes
+// Simple in-memory rate limiter for sensitive routes with bounded memory pruning
 const rateHits = new Map<string, { count: number; resetAt: number }>();
 function rateLimit(maxRequests: number, windowMs: number) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (process.env.NODE_ENV === 'test' && process.env.DISABLE_RATE_LIMIT_IN_TEST === '1') {
+      return next();
+    }
     const ip = req.ip || 'local';
     const key = `${req.path}:${ip}`;
     const now = Date.now();
+    if (rateHits.size > 1000) {
+      for (const [k, v] of rateHits.entries()) {
+        if (now > v.resetAt) rateHits.delete(k);
+      }
+    }
     const cur = rateHits.get(key);
     if (!cur || now > cur.resetAt) {
       rateHits.set(key, { count: 1, resetAt: now + windowMs });
@@ -67,6 +80,103 @@ function getBearerToken(req: express.Request): string | undefined {
   return authHeader.slice(7).trim();
 }
 
+export interface VerifiedFirebaseUser {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+let cachedFirebaseApiKey: string | null = null;
+function getFirebaseApiKey(): string {
+  if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey;
+  try {
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { apiKey?: string };
+      cachedFirebaseApiKey = parsed.apiKey || '';
+      return cachedFirebaseApiKey;
+    }
+  } catch {
+    // ignore
+  }
+  cachedFirebaseApiKey = '';
+  return cachedFirebaseApiKey;
+}
+
+async function verifyFirebaseIdToken(idToken: string | undefined): Promise<VerifiedFirebaseUser | null> {
+  if (!idToken) return null;
+  // Support deterministic local test verifier ONLY when explicitly injected in unit tests
+  if (process.env.NODE_ENV === 'test' && idToken.startsWith('test-fb:')) {
+    const parts = idToken.split(':');
+    if (parts.length >= 3) {
+      return {
+        uid: parts[1],
+        email: parts[2].toLowerCase(),
+        emailVerified: parts[3] !== 'unverified',
+      };
+    }
+  }
+  const apiKey = getFirebaseApiKey();
+  if (!apiKey) return null;
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+    };
+    const u = json.users?.[0];
+    if (!u?.localId) return null;
+    return {
+      uid: u.localId,
+      email: (u.email || '').toLowerCase(),
+      emailVerified: Boolean(u.emailVerified),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function authorizeRequestOwnership(
+  req: express.Request,
+  expectedCustomerId?: string,
+  expectedOrderId?: string
+): Promise<{ ok: boolean; actorType: 'admin' | 'firebase' | 'checkout' | 'none'; uid?: string; email?: string }> {
+  const bearer = getBearerToken(req);
+  const adminCheck = validateAdminSession(bearer);
+  if (adminCheck.valid) {
+    return { ok: true, actorType: 'admin', uid: 'admin', email: adminCheck.email };
+  }
+
+  const checkoutHeader =
+    (req.headers['x-checkout-token'] as string | undefined) ||
+    (typeof req.body?.checkoutSessionToken === 'string' ? req.body.checkoutSessionToken : undefined);
+  if (checkoutHeader) {
+    const chk = verifyCheckoutSessionToken(checkoutHeader, DOWNLOAD_SIGNING_SECRET);
+    if (
+      chk.valid &&
+      chk.payload &&
+      (!expectedCustomerId || chk.payload.customerId === expectedCustomerId) &&
+      (!expectedOrderId || chk.payload.orderId === expectedOrderId)
+    ) {
+      return { ok: true, actorType: 'checkout', uid: chk.payload.customerId };
+    }
+  }
+
+  const fbUser = await verifyFirebaseIdToken(bearer);
+  if (fbUser && (!expectedCustomerId || fbUser.uid === expectedCustomerId)) {
+    return { ok: true, actorType: 'firebase', uid: fbUser.uid, email: fbUser.email };
+  }
+
+  return { ok: false, actorType: 'none' };
+}
+
 function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
   const token = getBearerToken(req);
   const check = validateAdminSession(token);
@@ -75,6 +185,40 @@ function requireAdmin(req: express.Request, res: express.Response, next: express
   }
   (req as express.Request & { adminEmail?: string }).adminEmail = check.email;
   return next();
+}
+
+const URL_FIELDS = new Set([
+  'ctaLink',
+  'secondaryCtaLink',
+  'imageUrl',
+  'mainImage',
+  'previewImage',
+  'logoUrl',
+  'visitingCardUrl',
+  'mapsEmbedUrl',
+  'mapsDirectionsUrl',
+  'fileUrl',
+  'featuredImage',
+  'photoUrl',
+  'website',
+]);
+
+function sanitizeUntrustedLinksDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeUntrustedLinksDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (URL_FIELDS.has(k) && typeof v === 'string' && v.trim() !== '') {
+        out[k] = isSafeHref(v) ? v.trim() : '';
+      } else {
+        out[k] = sanitizeUntrustedLinksDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
 }
 
 async function dispatchNotification(params: {
@@ -343,9 +487,24 @@ function upsertCustomerInCrm(params: {
   saveStore();
 }
 
-async function startServer() {
+export async function createApp(options: { attachVite?: boolean } = {}) {
+  const attachVite = options.attachVite ?? process.env.NODE_ENV !== 'test';
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Baseline security headers (iframe-compatible for AI Studio preview; Google popup-safe COOP)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader(
+      'Content-Security-Policy',
+      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'self'"
+    );
+    next();
+  });
 
   // Raw body capture for Razorpay webhook signature verification
   app.use(
@@ -356,6 +515,10 @@ async function startServer() {
       },
     })
   );
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, status: 'healthy', service: 'lakshmi-printers', timestamp: new Date().toISOString() });
+  });
 
   // Serve public uploaded assets safely
   app.use('/uploads', express.static(PUBLIC_UPLOAD_DIR, { dotfiles: 'deny', index: false }));
@@ -481,7 +644,10 @@ async function startServer() {
     if (file.storageKey) {
       const safePath = resolveSafeFilePath(PUBLIC_UPLOAD_DIR, file.storageKey);
       if (safePath && fs.existsSync(safePath)) {
-        res.setHeader('Content-Disposition', `attachment; filename="${path.basename(file.storageKey)}"`);
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${sanitizeDownloadFilename(path.basename(file.storageKey), 'resource.pdf')}"`
+        );
         return res.sendFile(safePath);
       }
     }
@@ -555,6 +721,25 @@ async function startServer() {
     if (!parsed.success) {
       return res.status(400).json({ error: 'Please complete all required enquiry fields accurately.', details: parsed.error.flatten() });
     }
+    // Verify uploaded artwork IDs genuinely exist in private upload storage (prevents path/id spoofing)
+    const verifiedArtworkFiles: Array<{ id: string; originalName: string; sizeBytes: number; mimeType: string }> = [];
+    for (const af of parsed.data.artworkFiles || []) {
+      const safePath = resolveSafeFilePath(PRIVATE_UPLOAD_DIR, af.id);
+      if (!safePath || !fs.existsSync(safePath)) {
+        return res.status(400).json({ error: `Uploaded artwork reference "${af.id}" could not be verified.` });
+      }
+      verifiedArtworkFiles.push({
+        id: path.basename(safePath),
+        originalName: sanitizeDownloadFilename(af.originalName, path.basename(safePath)),
+        sizeBytes: fs.statSync(safePath).size,
+        mimeType: af.mimeType,
+      });
+    }
+
+    // Bind customerId only from verified Firebase ID token if caller provides a signed-in account UID
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    const resolvedCustomerId = fbUser ? fbUser.uid : `lead-${crypto.randomUUID().slice(0, 8)}`;
+
     const store = getStore();
     const seq = store.counters.enquirySeq++;
     const now = new Date().toISOString();
@@ -563,14 +748,15 @@ async function startServer() {
       id: `enq-${crypto.randomUUID().slice(0, 10)}`,
       referenceNumber,
       ...parsed.data,
-      artworkFiles: parsed.data.artworkFiles || [],
+      customerId: resolvedCustomerId,
+      artworkFiles: verifiedArtworkFiles,
       status: 'New' as const,
       createdAt: now,
       updatedAt: now,
     };
     store.enquiries.unshift(record);
     upsertCustomerInCrm({
-      uid: parsed.data.customerId || `lead-${crypto.randomUUID().slice(0, 8)}`,
+      uid: resolvedCustomerId,
       fullName: parsed.data.customerName,
       email: parsed.data.email,
       mobile: parsed.data.mobile,
@@ -600,7 +786,7 @@ async function startServer() {
       mimeType: req.file.mimetype,
       sizeBytes: req.file.size,
       category: 'artwork',
-      headerBytes: new Uint8Array(req.file.buffer.subarray(0, 8)),
+      headerBytes: new Uint8Array(req.file.buffer.subarray(0, 16)),
     });
     if (!check.valid) {
       return res.status(400).json({ error: check.reason });
@@ -613,7 +799,7 @@ async function startServer() {
     return res.status(201).json({
       file: {
         id: storageKey,
-        originalName: path.basename(req.file.originalname),
+        originalName: sanitizeDownloadFilename(req.file.originalname, storageKey),
         sizeBytes: req.file.size,
         mimeType: req.file.mimetype,
       },
@@ -653,6 +839,9 @@ async function startServer() {
     if (conflict) {
       return res.status(409).json({ error: 'Selected date and time slot is already confirmed for another client. Please choose another slot.' });
     }
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    const resolvedCustomerId = fbUser ? fbUser.uid : `lead-${crypto.randomUUID().slice(0, 8)}`;
+
     const seq = store.counters.appointmentSeq++;
     const now = new Date().toISOString();
     const bookingRef = `LPA-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
@@ -660,13 +849,14 @@ async function startServer() {
       id: `apt-${crypto.randomUUID().slice(0, 10)}`,
       bookingRef,
       ...parsed.data,
+      customerId: resolvedCustomerId,
       status: 'Pending' as const,
       createdAt: now,
       updatedAt: now,
     };
     store.appointments.unshift(record);
     upsertCustomerInCrm({
-      uid: parsed.data.customerId || `lead-${crypto.randomUUID().slice(0, 8)}`,
+      uid: resolvedCustomerId,
       fullName: parsed.data.customerName,
       email: parsed.data.email,
       mobile: parsed.data.mobile,
@@ -785,16 +975,23 @@ async function startServer() {
     marketingConsent: z.boolean().optional(),
   });
 
-  // Abandoned Checkout Capture (strictly requires known customer + explicit consent!)
-  app.post('/api/checkout/abandon', (req, res) => {
+  // Abandoned Checkout Capture (strictly requires verified signed-in customer + explicit consent!)
+  app.post('/api/checkout/abandon', async (req, res) => {
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    if (!fbUser) {
+      return res.status(401).json({ error: 'Authentication required to track saved checkout.' });
+    }
     const { customerId, customerName, email, mobile, items, totalPaise, consentGiven } = req.body || {};
-    if (!customerId || !email || consentGiven !== true || !Array.isArray(items) || items.length === 0) {
+    if (customerId && customerId !== fbUser.uid) {
+      return res.status(403).json({ error: 'You cannot record abandoned checkouts for another customer.' });
+    }
+    if (!email || consentGiven !== true || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Abandoned checkout tracking requires an identified customer and explicit communication consent.' });
     }
     const store = getStore();
     const now = new Date().toISOString();
     const existing = store.abandonedCheckouts.find(
-      (a) => a.customerId === customerId && a.status === 'abandoned'
+      (a) => a.customerId === fbUser.uid && a.status === 'abandoned'
     );
     if (existing) {
       existing.items = items;
@@ -803,7 +1000,7 @@ async function startServer() {
     } else {
       store.abandonedCheckouts.unshift({
         id: `abn-${crypto.randomUUID().slice(0, 10)}`,
-        customerId,
+        customerId: fbUser.uid,
         customerName: String(customerName || ''),
         email: String(email),
         mobile: String(mobile || ''),
@@ -827,6 +1024,19 @@ async function startServer() {
     if (!parsed.success) {
       return res.status(400).json({ error: 'Please verify all billing details before checkout.', details: parsed.error.flatten() });
     }
+
+    // Prevent customer impersonation: registered UIDs require a verified Firebase Bearer token;
+    // unauthenticated guest checkouts receive a fresh opaque guest session identity.
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    let resolvedCustomerId: string;
+    if (fbUser) {
+      resolvedCustomerId = fbUser.uid;
+    } else if (parsed.data.customerId.startsWith('guest-')) {
+      resolvedCustomerId = `guest-${crypto.randomUUID().slice(0, 12)}`;
+    } else {
+      return res.status(401).json({ error: 'Please sign in to check out with your customer account, or continue as a guest.' });
+    }
+
     const store = getStore();
     const resolvedItems: Array<{
       productId: string;
@@ -915,7 +1125,7 @@ async function startServer() {
     const order: OrderRecord = {
       id: `ord-${crypto.randomUUID().slice(0, 10)}`,
       orderNumber,
-      customerId: parsed.data.customerId,
+      customerId: resolvedCustomerId,
       billing: parsed.data.billing,
       orderType: 'digital',
       status: 'pending',
@@ -952,7 +1162,7 @@ async function startServer() {
     store.orders.unshift(order);
     store.payments.unshift(payment);
     upsertCustomerInCrm({
-      uid: parsed.data.customerId,
+      uid: resolvedCustomerId,
       fullName: parsed.data.billing.fullName,
       email: parsed.data.billing.email,
       mobile: parsed.data.billing.mobile,
@@ -967,8 +1177,18 @@ async function startServer() {
     });
     saveStore();
 
+    const checkoutSessionToken = createCheckoutSessionToken(
+      {
+        orderId: order.id,
+        customerId: order.customerId,
+        expiresAt: Date.now() + 2 * 60 * 60 * 1000,
+      },
+      DOWNLOAD_SIGNING_SECRET
+    );
+
     return res.status(201).json({
       order,
+      checkoutSessionToken,
       razorpay: {
         configured: razorpayConfigured,
         mode: razorpayMode,
@@ -980,13 +1200,28 @@ async function startServer() {
     });
   });
 
-  // Step 5-12: Verify Live/Test Razorpay Signature Server-Side
+  // Step 5-12: Verify Live/Test Razorpay Signature Server-Side (with Ownership, Idempotency & Amount Checks)
   app.post('/api/payments/verify', rateLimit(20, 60_000), async (req, res) => {
     const { orderId, razorpayOrderId, razorpayPaymentId, razorpaySignature, method } = req.body || {};
     const store = getStore();
     const order = store.orders.find((o) => o.id === orderId && o.razorpayOrderId === razorpayOrderId);
     if (!order) return res.status(404).json({ error: 'Order not found.' });
 
+    const authz = await authorizeRequestOwnership(req, order.customerId, order.id);
+    if (!authz.ok) {
+      return res.status(403).json({ error: 'Not authorized to verify payment for this order.' });
+    }
+
+    // Idempotent handling if already paid
+    if (order.status === 'paid' || order.status === 'completed') {
+      if (order.razorpayPaymentId === String(razorpayPaymentId || '')) {
+        const existingInvoice = store.invoices.find((inv) => inv.id === order.invoiceId);
+        return res.json({ verified: true, order, invoice: existingInvoice });
+      }
+      return res.status(409).json({ error: 'This order has already been paid and invoiced.' });
+    }
+
+    const rzpKeyId = process.env.RAZORPAY_KEY_ID || '';
     const rzpKeySecret = process.env.RAZORPAY_KEY_SECRET || '';
     if (!rzpKeySecret) {
       return res.status(400).json({
@@ -1013,6 +1248,37 @@ async function startServer() {
       return res.status(400).json({ error: 'Payment signature verification failed. Files remain locked.' });
     }
 
+    // Cross-check payment amount, currency & order linkage with Razorpay API when keys are active
+    if (rzpKeyId && rzpKeySecret && process.env.NODE_ENV !== 'test') {
+      try {
+        const authBasic = Buffer.from(`${rzpKeyId}:${rzpKeySecret}`).toString('base64');
+        const pResp = await fetch(
+          `https://api.razorpay.com/v1/payments/${encodeURIComponent(String(razorpayPaymentId))}`,
+          { headers: { Authorization: `Basic ${authBasic}` } }
+        );
+        if (!pResp.ok) {
+          return res.status(502).json({ error: 'Unable to confirm payment details with Razorpay.' });
+        }
+        const pData = (await pResp.json()) as {
+          amount?: number;
+          currency?: string;
+          status?: string;
+          order_id?: string;
+          method?: string;
+        };
+        if (
+          pData.order_id !== razorpayOrderId ||
+          pData.currency !== 'INR' ||
+          pData.amount !== order.totalPaise ||
+          !['captured', 'authorized'].includes(pData.status || '')
+        ) {
+          return res.status(400).json({ error: 'Payment amount or status mismatch detected. Files remain locked.' });
+        }
+      } catch {
+        return res.status(502).json({ error: 'Razorpay verification request failed.' });
+      }
+    }
+
     order.status = 'paid';
     order.razorpayPaymentId = String(razorpayPaymentId);
     order.updatedAt = new Date().toISOString();
@@ -1037,17 +1303,28 @@ async function startServer() {
     return res.json({ verified: true, order, invoice });
   });
 
-  // Explicit Razorpay Sandbox/Test Simulation (ONLY available when RAZORPAY_KEY_ID is NOT live!)
+  // Explicit Sandbox Simulation (ONLY available when Razorpay API credentials are NOT configured!)
   // Supports testing BOTH successful verification AND failed payment rejection!
   app.post('/api/payments/test-outcome', rateLimit(20, 60_000), async (req, res) => {
     const rzpKeyId = process.env.RAZORPAY_KEY_ID || '';
-    if (rzpKeyId.startsWith('rzp_live_')) {
-      return res.status(403).json({ error: 'Test simulation is disabled in live mode.' });
+    const rzpKeySecret = process.env.RAZORPAY_KEY_SECRET || '';
+    if (rzpKeyId && rzpKeySecret) {
+      return res.status(403).json({
+        error: 'Sandbox simulation is disabled when Razorpay API keys are configured. Complete payment via Razorpay Checkout.',
+      });
     }
     const { orderId, outcome, method } = req.body || {};
     const store = getStore();
     const order = store.orders.find((o) => o.id === orderId);
     if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+    const authz = await authorizeRequestOwnership(req, order.customerId, order.id);
+    if (!authz.ok) {
+      return res.status(403).json({ error: 'Not authorized to confirm this checkout session.' });
+    }
+    if (order.status !== 'pending') {
+      return res.status(400).json({ error: `Order is already in "${order.status}" state.` });
+    }
 
     const payRec = store.payments.find((p) => p.orderId === order.id);
     if (outcome === 'failed') {
@@ -1066,7 +1343,7 @@ async function startServer() {
     }
 
     // Perform full server-side HMAC test verification flow
-    const testSecret = process.env.RAZORPAY_KEY_SECRET || DOWNLOAD_SIGNING_SECRET;
+    const testSecret = DOWNLOAD_SIGNING_SECRET;
     const testPaymentId = `pay_test_${crypto.randomBytes(6).toString('hex')}`;
     const generatedSig = crypto
       .createHmac('sha256', testSecret)
@@ -1103,7 +1380,7 @@ async function startServer() {
     return res.json({ verified: true, testMode: true, order, invoice });
   });
 
-  // Razorpay Webhook Endpoint with HMAC Verification & Idempotency
+  // Razorpay Webhook Endpoint with HMAC Verification, Amount Check & Idempotency
   app.post('/api/payments/webhook', async (req, res) => {
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
     const signature = String(req.headers['x-razorpay-signature'] || '');
@@ -1116,17 +1393,25 @@ async function startServer() {
       return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
-    const eventId = String(req.headers['x-razorpay-event-id'] || req.body?.payload?.payment?.entity?.id || '');
+    const eventType = String(req.body?.event || '');
+    const entity = req.body?.payload?.payment?.entity;
+    const refundEntity = req.body?.payload?.refund?.entity;
+    const rawEventId = String(
+      req.headers['x-razorpay-event-id'] || (entity?.id ? `${eventType}:${entity.id}` : '')
+    );
     const store = getStore();
-    if (eventId && store.processedWebhookEvents.includes(eventId)) {
+    if (rawEventId && store.processedWebhookEvents.includes(rawEventId)) {
       return res.json({ status: 'already_processed' });
     }
 
-    const eventType = String(req.body?.event || '');
-    const entity = req.body?.payload?.payment?.entity;
     if (eventType === 'payment.captured' && entity?.order_id) {
       const order = store.orders.find((o) => o.razorpayOrderId === entity.order_id);
-      if (order && order.status !== 'paid') {
+      if (
+        order &&
+        order.status !== 'paid' &&
+        entity.amount === order.totalPaise &&
+        entity.currency === 'INR'
+      ) {
         order.status = 'paid';
         order.razorpayPaymentId = entity.id;
         order.updatedAt = new Date().toISOString();
@@ -1138,23 +1423,56 @@ async function startServer() {
         }
         await issueOfficialInvoiceForOrder(order, entity.id);
       }
+    } else if (eventType === 'payment.failed' && entity?.order_id) {
+      const order = store.orders.find((o) => o.razorpayOrderId === entity.order_id);
+      if (order && order.status === 'pending') {
+        order.status = 'failed';
+        order.updatedAt = new Date().toISOString();
+        const payRec = store.payments.find((p) => p.orderId === order.id);
+        if (payRec) {
+          payRec.status = 'failed';
+          payRec.failureReason = String(entity.error_description || 'Payment failed at gateway');
+        }
+      }
+    } else if ((eventType === 'refund.processed' || eventType === 'refund.created') && refundEntity?.payment_id) {
+      const order = store.orders.find((o) => o.razorpayPaymentId === refundEntity.payment_id);
+      if (order) {
+        order.status = 'refunded';
+        order.updatedAt = new Date().toISOString();
+        const payRec = store.payments.find((p) => p.orderId === order.id);
+        if (payRec) payRec.status = 'refunded';
+      }
     }
 
-    if (eventId) {
-      store.processedWebhookEvents.push(eventId);
+    if (rawEventId) {
+      store.processedWebhookEvents.push(rawEventId);
       if (store.processedWebhookEvents.length > 500) store.processedWebhookEvents.shift();
       saveStore();
     }
     return res.json({ status: 'ok' });
   });
 
-  // Customer Account Data Endpoint (scoped to customerId)
-  app.get('/api/customer/dashboard', (req, res) => {
-    const customerId = String(req.query.customerId || '').trim();
-    const email = String(req.query.email || '').trim().toLowerCase();
+  // Customer Account Data Endpoint (strictly authenticated via Firebase Bearer Token or Admin Session!)
+  app.get('/api/customer/dashboard', async (req, res) => {
+    const requestedCustomerId = String(req.query.customerId || '').trim();
+    const adminCheck = validateAdminSession(getBearerToken(req));
+    const fbUser = adminCheck.valid ? null : await verifyFirebaseIdToken(getBearerToken(req));
+
+    if (!adminCheck.valid && !fbUser) {
+      return res.status(401).json({ error: 'Customer authentication required.' });
+    }
+    if (!adminCheck.valid && fbUser && requestedCustomerId && requestedCustomerId !== fbUser.uid) {
+      return res.status(403).json({ error: 'You are not authorized to access another customer account.' });
+    }
+
+    const customerId = adminCheck.valid ? requestedCustomerId : fbUser!.uid;
+    const email = adminCheck.valid
+      ? String(req.query.email || '').trim().toLowerCase()
+      : fbUser!.email;
     if (!customerId) {
       return res.status(400).json({ error: 'customerId is required.' });
     }
+
     const store = getStore();
     const profile = store.customers.find(
       (c) => c.uid === customerId || (email && c.email.toLowerCase() === email)
@@ -1178,43 +1496,115 @@ async function startServer() {
     res.json({ profile, orders, payments, invoices, enquiries, quotations, appointments, downloadLogs });
   });
 
-  app.put('/api/customer/profile', (req, res) => {
-    const { uid, fullName, email, mobile, company, gstin, address, city, state, stateCode, pinCode, country, whatsappOptIn, emailOptIn } =
-      req.body || {};
-    if (!uid || !email || !fullName) {
-      return res.status(400).json({ error: 'uid, fullName, and email are required.' });
+  const customerProfileUpdateSchema = z.object({
+    uid: z.string().min(1).max(128).optional(),
+    fullName: z.string().trim().min(1).max(120),
+    email: z.string().trim().email().max(150).optional(),
+    mobile: z.string().trim().max(25).optional(),
+    company: z.string().trim().max(160).optional(),
+    gstin: z.string().trim().max(20).optional(),
+    address: z.string().trim().max(400).optional(),
+    city: z.string().trim().max(80).optional(),
+    state: z.string().trim().max(80).optional(),
+    stateCode: z.string().trim().max(5).optional(),
+    pinCode: z.string().trim().max(12).optional(),
+    country: z.string().trim().max(60).optional(),
+    whatsappOptIn: z.boolean().optional(),
+    emailOptIn: z.boolean().optional(),
+  });
+
+  app.put('/api/customer/profile', async (req, res) => {
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    if (!fbUser) {
+      return res.status(401).json({ error: 'Customer authentication required.' });
     }
+    const parsed = customerProfileUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid profile details.', details: parsed.error.flatten() });
+    }
+    if (parsed.data.uid && parsed.data.uid !== fbUser.uid) {
+      return res.status(403).json({ error: 'Cannot modify another customer profile.' });
+    }
+
     upsertCustomerInCrm({
-      uid,
-      fullName,
-      email,
-      mobile: mobile || '',
-      company,
-      gstin,
-      address,
-      city,
-      state,
-      stateCode,
-      pinCode,
-      country,
-      whatsappOptIn,
-      emailOptIn,
+      uid: fbUser.uid,
+      fullName: parsed.data.fullName,
+      email: fbUser.email || parsed.data.email || '',
+      mobile: parsed.data.mobile || '',
+      company: parsed.data.company,
+      gstin: parsed.data.gstin,
+      address: parsed.data.address,
+      city: parsed.data.city,
+      state: parsed.data.state,
+      stateCode: parsed.data.stateCode,
+      pinCode: parsed.data.pinCode,
+      country: parsed.data.country,
+      whatsappOptIn: parsed.data.whatsappOptIn,
+      emailOptIn: parsed.data.emailOptIn,
     });
     const store = getStore();
-    const profile = store.customers.find((c) => c.uid === uid);
+    const profile = store.customers.find((c) => c.uid === fbUser.uid);
     res.json({ profile });
   });
 
-  // Customer accepts or rejects a Sent quotation
-  app.post('/api/customer/quotations/:id/respond', (req, res) => {
-    const { customerId, decision } = req.body || {};
+  // DPDP Act: Customer personal data JSON export
+  app.get('/api/customer/export', async (req, res) => {
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    if (!fbUser) return res.status(401).json({ error: 'Customer authentication required.' });
+    const store = getStore();
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      accountUid: fbUser.uid,
+      accountEmail: fbUser.email,
+      profile: store.customers.find((c) => c.uid === fbUser.uid) || null,
+      orders: store.orders.filter((o) => o.customerId === fbUser.uid || o.billing.email.toLowerCase() === fbUser.email),
+      invoices: store.invoices.filter((i) => i.customerId === fbUser.uid),
+      enquiries: store.enquiries.filter((e) => e.customerId === fbUser.uid || e.email.toLowerCase() === fbUser.email),
+      quotations: store.quotations.filter((q) => q.customerId === fbUser.uid || q.customerEmail.toLowerCase() === fbUser.email),
+      appointments: store.appointments.filter((a) => a.customerId === fbUser.uid || a.email.toLowerCase() === fbUser.email),
+    };
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="lakshmi-printers-my-data.json"');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(JSON.stringify(payload, null, 2));
+  });
+
+  // DPDP Act: Customer account deletion / PII anonymization (preserves statutory GST tax invoices)
+  app.post('/api/customer/delete', async (req, res) => {
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    if (!fbUser) return res.status(401).json({ error: 'Customer authentication required.' });
+    const store = getStore();
+    store.customers = store.customers.filter((c) => c.uid !== fbUser.uid);
+    store.abandonedCheckouts = store.abandonedCheckouts.filter((a) => a.customerId !== fbUser.uid);
+    for (const apt of store.appointments) {
+      if (apt.customerId === fbUser.uid && apt.status === 'Pending') {
+        apt.status = 'Cancelled';
+        apt.updatedAt = new Date().toISOString();
+      }
+    }
+    saveStore();
+    appendActivityLog(fbUser.email, 'Customer Account Deleted', 'Privacy', `Anonymized CRM profile & active consents for ${fbUser.uid}`);
+    return res.json({ deleted: true });
+  });
+
+  // Customer accepts or rejects a Sent quotation (authenticated & owner-verified)
+  app.post('/api/customer/quotations/:id/respond', async (req, res) => {
+    const fbUser = await verifyFirebaseIdToken(getBearerToken(req));
+    if (!fbUser) {
+      return res.status(401).json({ error: 'Customer authentication required.' });
+    }
+    const { decision } = req.body || {};
     if (!['Accepted', 'Rejected'].includes(decision)) {
       return res.status(400).json({ error: 'Decision must be Accepted or Rejected.' });
     }
     const store = getStore();
     const quote = store.quotations.find((q) => q.id === req.params.id);
     if (!quote) return res.status(404).json({ error: 'Quotation not found.' });
-    if (quote.customerId && customerId && quote.customerId !== customerId) {
+
+    const ownsQuote =
+      (quote.customerId && quote.customerId === fbUser.uid) ||
+      (!quote.customerId && quote.customerEmail.toLowerCase() === fbUser.email);
+    if (!ownsQuote) {
       return res.status(403).json({ error: 'Not authorized for this quotation.' });
     }
     if (quote.status !== 'Sent') {
@@ -1231,20 +1621,23 @@ async function startServer() {
     res.json({ quotation: quote });
   });
 
-  // Generate Short-Lived Signed Download Link (strictly verifies paid ownership + download limits!)
-  app.post('/api/files/sign-download', (req, res) => {
-    const { resourceType, resourceId, orderId, customerId } = req.body || {};
+  // Generate Short-Lived Signed Download Link (strictly verifies authenticated ownership + payment + download limits!)
+  app.post('/api/files/sign-download', async (req, res) => {
+    const { resourceType, resourceId, orderId } = req.body || {};
     const store = getStore();
     const adminCheck = validateAdminSession(getBearerToken(req));
+    let authorizedActorId = adminCheck.valid ? 'admin' : '';
 
     if (resourceType === 'paid_product') {
       const order = store.orders.find((o) => o.id === orderId);
       if (!order || !['paid', 'completed'].includes(order.status)) {
         return res.status(403).json({ error: 'Payment must be verified before downloading paid digital files.' });
       }
-      if (!adminCheck.valid && order.customerId !== customerId) {
-        return res.status(403).json({ error: 'You do not own this order.' });
+      const authz = await authorizeRequestOwnership(req, order.customerId, order.id);
+      if (!authz.ok) {
+        return res.status(403).json({ error: 'You are not authorized to download files for this order.' });
       }
+      authorizedActorId = authz.uid || order.customerId;
       const lineItem = order.items.find((i) => i.productId === resourceId);
       if (!lineItem) {
         return res.status(403).json({ error: 'This product is not part of the verified order.' });
@@ -1258,15 +1651,25 @@ async function startServer() {
     } else if (resourceType === 'invoice') {
       const inv = store.invoices.find((i) => i.id === resourceId);
       if (!inv) return res.status(404).json({ error: 'Invoice not found.' });
-      if (!adminCheck.valid && inv.customerId !== customerId) {
+      const authz = await authorizeRequestOwnership(req, inv.customerId, inv.orderId);
+      if (!authz.ok) {
         return res.status(403).json({ error: 'Not authorized to download this invoice.' });
       }
+      authorizedActorId = authz.uid || inv.customerId;
     } else if (resourceType === 'quotation') {
       const q = store.quotations.find((x) => x.id === resourceId);
       if (!q) return res.status(404).json({ error: 'Quotation not found.' });
-      if (!adminCheck.valid && q.customerId && q.customerId !== customerId) {
+      const bearer = getBearerToken(req);
+      const fbUser = adminCheck.valid ? null : await verifyFirebaseIdToken(bearer);
+      const owns =
+        adminCheck.valid ||
+        (fbUser &&
+          ((q.customerId && q.customerId === fbUser.uid) ||
+            q.customerEmail.toLowerCase() === fbUser.email));
+      if (!owns) {
         return res.status(403).json({ error: 'Not authorized to download this quotation.' });
       }
+      authorizedActorId = adminCheck.valid ? 'admin' : fbUser!.uid;
     } else if (resourceType === 'artwork') {
       if (!adminCheck.valid) {
         return res.status(403).json({ error: 'Only the administrator may download customer artwork.' });
@@ -1280,7 +1683,7 @@ async function startServer() {
         resourceType,
         resourceId,
         orderId,
-        userId: adminCheck.valid ? 'admin' : String(customerId || ''),
+        userId: authorizedActorId,
         expiresAt: Date.now() + 5 * 60 * 1000, // 5-minute signed link
       },
       DOWNLOAD_SIGNING_SECRET
@@ -1297,11 +1700,13 @@ async function startServer() {
     const { resourceType, resourceId, orderId, userId } = verification.payload;
     const store = getStore();
 
+    res.setHeader('Cache-Control', 'no-store');
+
     if (resourceType === 'invoice') {
       const invoice = store.invoices.find((i) => i.id === resourceId);
       if (!invoice) return res.status(404).json({ error: 'Invoice not found.' });
       const pdfPath = resolveSafeFilePath(PRIVATE_INVOICE_DIR, `${invoice.id}.pdf`);
-      const filename = `${invoice.invoiceNumber.replace(/\//g, '-')}.pdf`;
+      const filename = sanitizeDownloadFilename(`${invoice.invoiceNumber.replace(/\//g, '-')}.pdf`, 'invoice.pdf');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       if (pdfPath && fs.existsSync(pdfPath)) {
@@ -1315,8 +1720,9 @@ async function startServer() {
       const quote = store.quotations.find((q) => q.id === resourceId);
       if (!quote) return res.status(404).json({ error: 'Quotation not found.' });
       const pdfBytes = await generateQuotationPdf(quote, store.settings);
+      const qName = sanitizeDownloadFilename(`${quote.quotationNumber}.pdf`, 'quotation.pdf');
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${quote.quotationNumber}.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${qName}"`);
       return res.send(Buffer.from(pdfBytes));
     }
 
@@ -1325,7 +1731,10 @@ async function startServer() {
       if (!safePath || !fs.existsSync(safePath)) {
         return res.status(404).json({ error: 'Artwork file not found.' });
       }
-      res.setHeader('Content-Disposition', `attachment; filename="${path.basename(safePath)}"`);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${sanitizeDownloadFilename(path.basename(safePath), 'artwork.bin')}"`
+      );
       return res.sendFile(safePath);
     }
 
@@ -1333,10 +1742,18 @@ async function startServer() {
       const order = store.orders.find((o) => o.id === orderId);
       const product = store.digitalProducts.find((p) => p.id === resourceId);
       if (!order || !product) return res.status(404).json({ error: 'Purchased product not found.' });
+      if (!['paid', 'completed'].includes(order.status)) {
+        return res.status(403).json({ error: 'Order payment is not active.' });
+      }
+      const limit = product.downloadLimit ?? 5;
+      const used = order.downloadCountUsed?.[resourceId] ?? 0;
+      if (userId !== 'admin' && used >= limit) {
+        return res.status(403).json({ error: `Download limit (${limit}) reached.` });
+      }
 
       // Increment download usage & write audit log
       order.downloadCountUsed = order.downloadCountUsed || {};
-      order.downloadCountUsed[resourceId] = (order.downloadCountUsed[resourceId] || 0) + 1;
+      order.downloadCountUsed[resourceId] = used + 1;
       store.downloadLogs.unshift({
         id: `dlog-${crypto.randomUUID().slice(0, 8)}`,
         orderId: order.id,
@@ -1353,7 +1770,10 @@ async function startServer() {
       if (uploadedMeta) {
         const safePath = resolveSafeFilePath(PRIVATE_UPLOAD_DIR, uploadedMeta.storageKey);
         if (safePath && fs.existsSync(safePath)) {
-          res.setHeader('Content-Disposition', `attachment; filename="${uploadedMeta.fileName}"`);
+          res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${sanitizeDownloadFilename(uploadedMeta.fileName, 'template.bin')}"`
+          );
           return res.sendFile(safePath);
         }
       }
@@ -1378,8 +1798,9 @@ async function startServer() {
           },
         ],
       });
+      const safePackName = sanitizeDownloadFilename(`${product.slug}-licensed.pdf`, 'licensed-template.pdf');
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${product.slug}-licensed.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safePackName}"`);
       return res.send(Buffer.from(pdfBytes));
     }
 
@@ -1551,16 +1972,53 @@ async function startServer() {
     });
   });
 
-  // Admin Settings Update (Business, GST, Invoice, Bank, Abandoned Checkout)
+  // Admin Settings Update (Business, GST, Invoice, Bank, Abandoned Checkout — validated & URL-sanitized)
+  const adminSettingsPatchSchema = z.object({
+    businessName: z.string().trim().min(2).max(120).optional(),
+    businessType: z.string().trim().max(160).optional(),
+    proprietor: z.string().trim().min(2).max(120).optional(),
+    gstin: z.string().trim().min(10).max(20).optional(),
+    address: z.string().trim().max(400).optional(),
+    phone: z.string().trim().max(30).optional(),
+    whatsappNumber: z.string().trim().max(30).optional(),
+    email: z.string().trim().email().max(120).optional(),
+    website: z.string().trim().max(200).optional(),
+    workingHours: z.string().trim().max(120).optional(),
+    logoUrl: z.string().trim().max(500).optional(),
+    visitingCardUrl: z.string().trim().max(500).optional(),
+    mapsEmbedUrl: z.string().trim().max(800).optional(),
+    mapsDirectionsUrl: z.string().trim().max(500).optional(),
+    invoicePrefix: z.string().trim().min(1).max(12).optional(),
+    defaultDigitalGstRate: z.coerce.number().min(0).max(28).optional(),
+    defaultDigitalHsnSac: z.string().trim().max(20).optional(),
+    defaultPhysicalHsnSac: z.string().trim().max(20).optional(),
+    stateCode: z.string().trim().regex(/^\d{2}$/).optional(),
+    bankAccountName: z.string().trim().max(120).optional(),
+    bankAccountNumber: z.string().trim().max(40).optional(),
+    bankBranch: z.string().trim().max(120).optional(),
+    bankIfscCode: z.string().trim().max(20).optional(),
+    abandonedCheckout: z
+      .object({
+        enabled: z.boolean().optional(),
+        delayMinutes: z.coerce.number().int().min(5).max(10080).optional(),
+        maxReminders: z.coerce.number().int().min(1).max(5).optional(),
+      })
+      .optional(),
+  });
+
   app.put('/api/admin/settings', requireAdmin, (req, res) => {
+    const parsed = adminSettingsPatchSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid settings payload.', details: parsed.error.flatten() });
+    }
+    const cleanUpdates = sanitizeUntrustedLinksDeep(parsed.data);
     const store = getStore();
-    const updates = req.body || {};
     store.settings = {
       ...store.settings,
-      ...updates,
+      ...cleanUpdates,
       abandonedCheckout: {
         ...store.settings.abandonedCheckout,
-        ...(updates.abandonedCheckout || {}),
+        ...(cleanUpdates.abandonedCheckout || {}),
       },
       updatedAt: new Date().toISOString(),
     };
@@ -1569,16 +2027,30 @@ async function startServer() {
     res.json({ settings: store.settings });
   });
 
+  // Admin System Backup Export (excludes admin password salt/hash)
+  app.get('/api/admin/backup', requireAdmin, (_req, res) => {
+    const store = getStore();
+    const { adminAuth: _adminAuth, ...safeStore } = store;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="lakshmi-printers-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(JSON.stringify(safeStore, null, 2));
+  });
+
   // Admin File Upload (Public images / Free downloads / Private Paid Digital Product files)
   app.post('/api/admin/upload', requireAdmin, upload.single('file'), (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
-    const purpose = String(req.body?.purpose || 'image') as 'image' | 'freeDownload' | 'digitalProduct';
+    const purposeRaw = String(req.body?.purpose || 'image');
+    if (!['image', 'freeDownload', 'digitalProduct'].includes(purposeRaw)) {
+      return res.status(400).json({ error: 'Invalid upload purpose.' });
+    }
+    const purpose = purposeRaw as 'image' | 'freeDownload' | 'digitalProduct';
     const check = validateUploadedFile({
       fileName: req.file.originalname,
       mimeType: req.file.mimetype,
       sizeBytes: req.file.size,
       category: purpose,
-      headerBytes: new Uint8Array(req.file.buffer.subarray(0, 8)),
+      headerBytes: new Uint8Array(req.file.buffer.subarray(0, 16)),
     });
     if (!check.valid) return res.status(400).json({ error: check.reason });
 
@@ -1590,12 +2062,13 @@ async function startServer() {
     if (!target) return res.status(400).json({ error: 'Invalid upload path.' });
     fs.writeFileSync(target, req.file.buffer);
 
+    const safeOriginalName = sanitizeDownloadFilename(req.file.originalname, storageKey);
     if (isPrivate && req.body?.productId) {
       const store = getStore();
       store.productFiles.unshift({
         id: `pf-${crypto.randomUUID().slice(0, 8)}`,
         productId: String(req.body.productId),
-        fileName: path.basename(req.file.originalname),
+        fileName: safeOriginalName,
         storageKey,
         mimeType: req.file.mimetype,
         sizeBytes: req.file.size,
@@ -1607,7 +2080,7 @@ async function startServer() {
     return res.status(201).json({
       storageKey,
       publicUrl: isPrivate ? undefined : `/uploads/${storageKey}`,
-      originalName: path.basename(req.file.originalname),
+      originalName: safeOriginalName,
       sizeBytes: req.file.size,
     });
   });
@@ -1639,10 +2112,21 @@ async function startServer() {
     if (!ALLOWED_COLLECTIONS.has(colName)) {
       return res.status(400).json({ error: 'Unsupported collection.' });
     }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Invalid JSON object payload.' });
+    }
+    const cleanBody = sanitizeUntrustedLinksDeep(req.body as Record<string, unknown>);
+    if (colName === 'digitalProducts') {
+      const price = Number(cleanBody.pricePaise ?? 0);
+      const gst = Number(cleanBody.gstRatePercent ?? 18);
+      if (!Number.isFinite(price) || price <= 0 || gst < 0 || gst > 28) {
+        return res.status(400).json({ error: 'Digital product must have positive price and valid GST rate (0–28%).' });
+      }
+    }
     const store = getStore() as unknown as Record<string, Array<Record<string, unknown>>>;
     const item = {
-      ...(req.body || {}),
-      id: req.body?.id || `${colName.slice(0, 3)}-${crypto.randomUUID().slice(0, 8)}`,
+      ...cleanBody,
+      id: typeof cleanBody.id === 'string' && cleanBody.id ? cleanBody.id : `${colName.slice(0, 3)}-${crypto.randomUUID().slice(0, 8)}`,
       updatedAt: new Date().toISOString(),
     };
     store[colName].unshift(item);
@@ -1656,13 +2140,17 @@ async function startServer() {
     if (!ALLOWED_COLLECTIONS.has(colName)) {
       return res.status(400).json({ error: 'Unsupported collection.' });
     }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Invalid JSON object payload.' });
+    }
+    const cleanBody = sanitizeUntrustedLinksDeep(req.body as Record<string, unknown>);
     const store = getStore() as unknown as Record<string, Array<Record<string, unknown>>>;
     const keyField = colName === 'customers' ? 'uid' : 'id';
     const idx = store[colName].findIndex((x) => x[keyField] === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Record not found.' });
     store[colName][idx] = {
       ...store[colName][idx],
-      ...(req.body || {}),
+      ...cleanBody,
       [keyField]: req.params.id,
       updatedAt: new Date().toISOString(),
     };
@@ -1984,29 +2472,52 @@ async function startServer() {
     return res.send(rows.join('\n'));
   });
 
+  // Multer & Unexpected JSON Error Handler (never leak stack traces)
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({ error: err.message });
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      return res.status(400).json({ error: 'Malformed JSON request body.' });
+    }
+    if (err) {
+      return res.status(500).json({ error: 'An internal server error occurred.' });
+    }
+    return next();
+  });
+
   // ---------------------------------------------------------------------------
   // VITE DEV MIDDLEWARE / PRODUCTION STATIC HOSTING
   // ---------------------------------------------------------------------------
-  if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+  if (attachVite) {
+    if (process.env.NODE_ENV !== 'production') {
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
   }
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createApp({ attachVite: true });
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Lakshmi Printers full-stack platform running on http://localhost:${PORT}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

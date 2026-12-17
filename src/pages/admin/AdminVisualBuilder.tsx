@@ -51,6 +51,7 @@ export function AdminPagesManager() {
   const [newTitle, setNewTitle] = useState('');
   const [newSlug, setNewSlug] = useState('');
   const [creating, setCreating] = useState(false);
+  const [confirmDeletePageId, setConfirmDeletePageId] = useState<string | null>(null);
 
   const pages = overview?.store.pages || [];
 
@@ -248,20 +249,44 @@ export function AdminPagesManager() {
                       <button
                         type="button"
                         onClick={() => duplicatePage(page)}
+                        aria-label={`Duplicate page ${page.title}`}
                         title="Duplicate page"
                         className="p-1.5 rounded-md border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]"
                       >
                         <Copy className="w-3.5 h-3.5" />
                       </button>
                       {!page.isSystemPage && (
-                        <button
-                          type="button"
-                          onClick={() => deletePage(page)}
-                          title="Delete page"
-                          className="p-1.5 rounded-md border border-red-200 text-red-600 hover:bg-red-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        confirmDeletePageId === page.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deletePage(page);
+                                setConfirmDeletePageId(null);
+                              }}
+                              className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePageId(null)}
+                              className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px] font-medium text-[#334155]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePageId(page.id)}
+                            aria-label={`Delete page ${page.title}`}
+                            title="Delete page"
+                            className="p-1.5 rounded-md border border-red-200 text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )
                       )}
                     </div>
                   </td>
@@ -289,6 +314,7 @@ export function AdminVisualPageEditor() {
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop');
   const [saving, setSaving] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [confirmDeleteSectionId, setConfirmDeleteSectionId] = useState<string | null>(null);
 
   useEffect(() => {
     if (requestedId && requestedId !== selectedPageId) {
@@ -594,14 +620,36 @@ export function AdminVisualPageEditor() {
                       >
                         {sec.enabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => removeSection(sec.id)}
-                        aria-label="Delete section"
-                        className="p-1 rounded border border-red-200 text-red-600 hover:bg-red-50"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                      {confirmDeleteSectionId === sec.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeSection(sec.id);
+                              setConfirmDeleteSectionId(null);
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-semibold"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSectionId(null)}
+                            className="px-1.5 py-0.5 rounded border border-[#E2E8F0] text-[10px] text-[#475569]"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteSectionId(sec.id)}
+                          aria-label="Delete section"
+                          className="p-1 rounded border border-red-200 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

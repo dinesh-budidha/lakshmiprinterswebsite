@@ -388,17 +388,36 @@ export function AdminAnalyticsPage() {
 }
 
 export function AdminReportsPage() {
-  const { overview, exportCsv } = useAdmin();
+  const { overview, exportCsv, adminFetch } = useAdmin();
+  const { showToast } = useApp();
   if (!overview) return null;
+
+  async function downloadJsonBackup() {
+    const res = await adminFetch('/api/admin/backup');
+    if (!res.ok) {
+      showToast('Unable to download system backup.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lakshmi-printers-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Full system JSON backup downloaded.');
+  }
 
   return (
     <div className="space-y-5">
       <div className="bg-white border border-[#E2E8F0] rounded-xl p-6">
         <h2 className="text-base font-bold text-[#0F172A] mb-1">Download Business & GST Reports</h2>
         <p className="text-xs text-[#64748B] mb-5">
-          Export clean CSV ledgers for GST filing, accounting, and CRM outreach.
+          Export clean CSV ledgers for GST filing, accounting, and CRM outreach, or download a full JSON system backup.
         </p>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             { type: 'orders' as const, title: 'Orders Ledger CSV', count: `${overview.store.orders.length} records` },
             { type: 'invoices' as const, title: 'GST Tax Invoices CSV', count: `${overview.store.invoices.length} invoices` },
@@ -419,6 +438,20 @@ export function AdminReportsPage() {
               </button>
             </div>
           ))}
+          <div className="border border-[#E2E8F0] rounded-xl p-4 space-y-3">
+            <div>
+              <div className="text-sm font-bold text-[#0F172A]">Full System JSON Backup</div>
+              <div className="text-xs text-[#64748B]">All catalog, orders, CRM &amp; CMS</div>
+            </div>
+            <button
+              type="button"
+              onClick={downloadJsonBackup}
+              className="w-full h-9 rounded-lg border border-[#1A1A5E] text-[#1A1A5E] hover:bg-[#1A1A5E]/5 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Backup JSON
+            </button>
+          </div>
         </div>
       </div>
     </div>

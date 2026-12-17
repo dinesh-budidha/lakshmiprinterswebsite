@@ -105,7 +105,9 @@ export interface ServerDatabase {
   };
 }
 
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
+export const DATA_DIR = process.env.LP_DATA_DIR
+  ? path.resolve(process.env.LP_DATA_DIR)
+  : path.resolve(process.cwd(), 'data');
 export const STORE_FILE = path.join(DATA_DIR, 'store.json');
 export const PUBLIC_UPLOAD_DIR = path.join(DATA_DIR, 'storage', 'public');
 export const PRIVATE_UPLOAD_DIR = path.join(DATA_DIR, 'storage', 'private');

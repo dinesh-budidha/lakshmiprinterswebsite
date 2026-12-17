@@ -25,13 +25,15 @@ export function PrintSpecimenVisual({
 
   if (imageUrl && !imgFailed) {
     return (
-      <div className={`${aspectClass} w-full overflow-hidden bg-slate-50 border-b border-slate-200 relative`}>
+      <div className={`${aspectClass} w-full overflow-hidden bg-white border-b border-slate-200 relative p-2`}>
         <img
           src={imageUrl}
           alt={title}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-contain"
         />
       </div>
     );

@@ -22,6 +22,7 @@ export function AdminServicesPage() {
   const [shortDescription, setShortDescription] = useState('');
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -193,29 +194,53 @@ export function AdminServicesPage() {
                   </td>
                   <td className="px-5 py-3 text-right">
                     <div className="inline-flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingId(s.id);
-                          setName(s.name);
-                          setCategory(s.category);
-                          setShortDescription(s.shortDescription);
-                          setDescription(s.description);
-                        }}
-                        className="p-1.5 rounded border border-[#CBD5E1] text-[#334155]"
-                        title="Edit"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeService(s.id)}
-                        className="p-1.5 rounded border border-red-200 text-red-600"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingId(s.id);
+                            setName(s.name);
+                            setCategory(s.category);
+                            setShortDescription(s.shortDescription);
+                            setDescription(s.description);
+                          }}
+                          className="p-1.5 rounded border border-[#CBD5E1] text-[#334155]"
+                          aria-label={`Edit service ${s.name}`}
+                          title="Edit"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        {confirmDeleteId === s.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                removeService(s.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(s.id)}
+                            className="p-1.5 rounded border border-red-200 text-red-600"
+                            aria-label={`Delete service ${s.name}`}
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                   </td>
                 </tr>
               ))}
@@ -238,6 +263,7 @@ export function AdminPhysicalProductsPage() {
   const [materials, setMaterials] = useState('350 GSM Art Card, Matte Paper');
   const [sizes, setSizes] = useState('Standard, Custom');
   const [finishes, setFinishes] = useState('Matte Lamination, Spot UV');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -356,13 +382,36 @@ export function AdminPhysicalProductsPage() {
                   {p.category} · Materials: {p.materials.join(', ')}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => deleteProduct(p.id)}
-                className="p-1.5 rounded border border-red-200 text-red-600"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {confirmDeleteId === p.id ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteProduct(p.id);
+                      setConfirmDeleteId(null);
+                    }}
+                    className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(p.id)}
+                  aria-label={`Delete product ${p.name}`}
+                  className="p-1.5 rounded border border-red-200 text-red-600"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -385,6 +434,7 @@ export function AdminDigitalStorePage() {
   const [hsnSac, setHsnSac] = useState('998391');
   const [formats, setFormats] = useState('CDR, PDF, AI');
   const [downloadLimit, setDownloadLimit] = useState(5);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -564,13 +614,36 @@ export function AdminDigitalStorePage() {
                       }}
                     />
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => deleteDigital(p.id)}
-                    className="p-1.5 rounded border border-red-200 text-red-600"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {confirmDeleteId === p.id ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deleteDigital(p.id);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(p.id)}
+                      aria-label={`Delete digital product ${p.name}`}
+                      className="p-1.5 rounded border border-red-200 text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -592,6 +665,7 @@ export function AdminFreeDownloadsPage() {
   const [categorySlug, setCategorySlug] = useState(categories[0]?.slug || 'print-ready-templates');
   const [storageKey, setStorageKey] = useState('');
   const [format, setFormat] = useState('PDF');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   async function handleFileUpload(file: File) {
     const fd = new FormData();
@@ -715,13 +789,36 @@ export function AdminFreeDownloadsPage() {
                   {f.categorySlug} · {f.format} · {f.downloadCount} downloads
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => deleteFile(f.id)}
-                className="p-1.5 rounded border border-red-200 text-red-600"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {confirmDeleteId === f.id ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteFile(f.id);
+                      setConfirmDeleteId(null);
+                    }}
+                    className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(f.id)}
+                  aria-label={`Delete free file ${f.title}`}
+                  className="p-1.5 rounded border border-red-200 text-red-600"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -744,6 +841,7 @@ export function AdminBrandCollectionPage({
   const [extra, setExtra] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [permissionConfirmed, setPermissionConfirmed] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   async function uploadPublicImage(file: File) {
     const fd = new FormData();
@@ -932,13 +1030,36 @@ export function AdminBrandCollectionPage({
                     <X className="w-3.5 h-3.5" />
                     Reject
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteRecord('reviews', r.id)}
-                    className="p-1.5 rounded border border-red-200 text-red-600"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {confirmDeleteId === r.id ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deleteRecord('reviews', r.id);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(r.id)}
+                      aria-label={`Delete review by ${r.customerName}`}
+                      className="p-1.5 rounded border border-red-200 text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -1071,13 +1192,36 @@ export function AdminBrandCollectionPage({
                     <div className="font-semibold text-sm text-[#0F172A]">{displayTitle}</div>
                     {displaySub && <div className="text-xs text-[#64748B]">{displaySub}</div>}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => deleteRecord(current.col, rec.id)}
-                    className="p-1.5 rounded border border-red-200 text-red-600"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {confirmDeleteId === rec.id ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deleteRecord(current.col, rec.id);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(rec.id)}
+                      aria-label={`Delete ${displayTitle}`}
+                      className="p-1.5 rounded border border-red-200 text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               );
             })

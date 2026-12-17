@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -54,32 +54,67 @@ import {
   CustomerAccountPage,
 } from './pages/CustomerAuthAndAccountPages';
 
-// Private Admin Pages (Zero public links point here)
-import { AdminLoginPage } from './pages/admin/AdminLoginPage';
-import { AdminLayout } from './pages/admin/AdminLayout';
-import { AdminPagesManager, AdminVisualPageEditor } from './pages/admin/AdminVisualBuilder';
-import {
-  AdminOrdersPage,
-  AdminPaymentsPage,
-  AdminInvoicesPage,
-  AdminQuotationsPage,
-  AdminAppointmentsPage,
-  AdminCustomersCrmPage,
-} from './pages/admin/AdminCommerceAndCrm';
-import {
-  AdminServicesPage,
-  AdminPhysicalProductsPage,
-  AdminDigitalStorePage,
-  AdminFreeDownloadsPage,
-  AdminBrandCollectionPage,
-} from './pages/admin/AdminCatalogAndContent';
-import {
-  AdminOverviewPage,
-  AdminAnalyticsPage,
-  AdminReportsPage,
-  AdminNotificationsPage,
-  AdminSettingsPage,
-} from './pages/admin/AdminAnalyticsAndSettings';
+// Private Admin Pages (Lazy-loaded so public visitors never download admin or chart bundles)
+const AdminLoginPage = lazy(() =>
+  import('./pages/admin/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const AdminLayout = lazy(() =>
+  import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
+const AdminPagesManager = lazy(() =>
+  import('./pages/admin/AdminVisualBuilder').then((m) => ({ default: m.AdminPagesManager }))
+);
+const AdminVisualPageEditor = lazy(() =>
+  import('./pages/admin/AdminVisualBuilder').then((m) => ({ default: m.AdminVisualPageEditor }))
+);
+const AdminOrdersPage = lazy(() =>
+  import('./pages/admin/AdminCommerceAndCrm').then((m) => ({ default: m.AdminOrdersPage }))
+);
+const AdminPaymentsPage = lazy(() =>
+  import('./pages/admin/AdminCommerceAndCrm').then((m) => ({ default: m.AdminPaymentsPage }))
+);
+const AdminInvoicesPage = lazy(() =>
+  import('./pages/admin/AdminCommerceAndCrm').then((m) => ({ default: m.AdminInvoicesPage }))
+);
+const AdminQuotationsPage = lazy(() =>
+  import('./pages/admin/AdminCommerceAndCrm').then((m) => ({ default: m.AdminQuotationsPage }))
+);
+const AdminAppointmentsPage = lazy(() =>
+  import('./pages/admin/AdminCommerceAndCrm').then((m) => ({ default: m.AdminAppointmentsPage }))
+);
+const AdminCustomersCrmPage = lazy(() =>
+  import('./pages/admin/AdminCommerceAndCrm').then((m) => ({ default: m.AdminCustomersCrmPage }))
+);
+const AdminServicesPage = lazy(() =>
+  import('./pages/admin/AdminCatalogAndContent').then((m) => ({ default: m.AdminServicesPage }))
+);
+const AdminPhysicalProductsPage = lazy(() =>
+  import('./pages/admin/AdminCatalogAndContent').then((m) => ({ default: m.AdminPhysicalProductsPage }))
+);
+const AdminDigitalStorePage = lazy(() =>
+  import('./pages/admin/AdminCatalogAndContent').then((m) => ({ default: m.AdminDigitalStorePage }))
+);
+const AdminFreeDownloadsPage = lazy(() =>
+  import('./pages/admin/AdminCatalogAndContent').then((m) => ({ default: m.AdminFreeDownloadsPage }))
+);
+const AdminBrandCollectionPage = lazy(() =>
+  import('./pages/admin/AdminCatalogAndContent').then((m) => ({ default: m.AdminBrandCollectionPage }))
+);
+const AdminOverviewPage = lazy(() =>
+  import('./pages/admin/AdminAnalyticsAndSettings').then((m) => ({ default: m.AdminOverviewPage }))
+);
+const AdminAnalyticsPage = lazy(() =>
+  import('./pages/admin/AdminAnalyticsAndSettings').then((m) => ({ default: m.AdminAnalyticsPage }))
+);
+const AdminReportsPage = lazy(() =>
+  import('./pages/admin/AdminAnalyticsAndSettings').then((m) => ({ default: m.AdminReportsPage }))
+);
+const AdminNotificationsPage = lazy(() =>
+  import('./pages/admin/AdminAnalyticsAndSettings').then((m) => ({ default: m.AdminNotificationsPage }))
+);
+const AdminSettingsPage = lazy(() =>
+  import('./pages/admin/AdminAnalyticsAndSettings').then((m) => ({ default: m.AdminSettingsPage }))
+);
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -104,9 +139,23 @@ export default function App() {
         <BrowserRouter>
           <ScrollToTop />
           <Routes>
-            {/* Private Administrator Routes — isolated from PublicLayout */}
-            <Route path="/admin/login" element={<AdminLoginPage />} />
-            <Route path="/admin" element={<AdminLayout />}>
+            {/* Private Administrator Routes — isolated from PublicLayout & code-split */}
+            <Route
+              path="/admin/login"
+              element={
+                <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading...</div>}>
+                  <AdminLoginPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading Business Console...</div>}>
+                  <AdminLayout />
+                </Suspense>
+              }
+            >
               <Route index element={<AdminOverviewPage />} />
               <Route path="pages" element={<AdminPagesManager />} />
               <Route path="page-editor" element={<AdminVisualPageEditor />} />

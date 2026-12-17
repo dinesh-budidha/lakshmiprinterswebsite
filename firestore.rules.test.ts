@@ -22,6 +22,7 @@ test('Firestore rules enforce strict PII isolation on customerProfiles, orders, 
 
 test('Firestore rules prevent shadow fields and fake approved reviews', () => {
   assert.match(rulesText, /isValidCustomerProfile/);
+  assert.match(rulesText, /stateCode/);
   assert.match(rulesText, /incoming\(\)\.status == 'Pending' && incoming\(\)\.verifiedPurchase == false/);
   assert.match(rulesText, /data\.status == 'pending'/);
   assert.match(rulesText, /data\.consentGiven == true/);

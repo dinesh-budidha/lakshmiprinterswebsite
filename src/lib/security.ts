@@ -44,6 +44,38 @@ export interface FileValidationResult {
   reason?: string;
 }
 
+const DANGEROUS_INNER_EXTENSIONS = [
+  '.exe',
+  '.dll',
+  '.bat',
+  '.cmd',
+  '.sh',
+  '.bash',
+  '.ps1',
+  '.vbs',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.php',
+  '.phtml',
+  '.html',
+  '.htm',
+  '.svg',
+  '.msi',
+  '.jar',
+  '.scr',
+];
+
+export function sanitizeDownloadFilename(rawName: string, fallback = 'download.bin'): string {
+  const base = (rawName || '').split(/[/\\]/).pop() || '';
+  const cleaned = base
+    .replace(/[\r\n\0"<>|:*?]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
+  return cleaned.slice(0, 160);
+}
+
 export function validateUploadedFile(params: {
   fileName: string;
   mimeType: string;
@@ -56,15 +88,26 @@ export function validateUploadedFile(params: {
   if (!params.fileName || params.fileName.length > 200) {
     return { valid: false, reason: 'Invalid filename length.' };
   }
-  if (params.fileName.includes('..') || params.fileName.includes('/') || params.fileName.includes('\\')) {
+  if (
+    params.fileName.includes('\0') ||
+    params.fileName.includes('..') ||
+    params.fileName.includes('/') ||
+    params.fileName.includes('\\')
+  ) {
     return { valid: false, reason: 'Filename contains disallowed path characters.' };
   }
   if (params.sizeBytes <= 0 || params.sizeBytes > maxBytes) {
     return { valid: false, reason: `File size must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.` };
   }
 
-  const dotIdx = params.fileName.lastIndexOf('.');
-  const ext = dotIdx >= 0 ? params.fileName.slice(dotIdx).toLowerCase() : '';
+  const lowerName = params.fileName.toLowerCase();
+  const dotIdx = lowerName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? lowerName.slice(dotIdx) : '';
+  const stem = dotIdx > 0 ? lowerName.slice(0, dotIdx) : '';
+  if (DANGEROUS_INNER_EXTENSIONS.some((bad) => stem.endsWith(bad) || stem.includes(`${bad}.`))) {
+    return { valid: false, reason: 'Double or executable extensions are not permitted.' };
+  }
+
   const allowedExts = ALLOWED_EXTENSIONS[params.category];
   if (!allowedExts.includes(ext)) {
     return { valid: false, reason: `File extension "${ext || 'none'}" is not permitted for ${params.category}.` };
@@ -89,6 +132,43 @@ export function validateUploadedFile(params: {
     }
     if (ext === '.zip' && !(h[0] === 0x50 && h[1] === 0x4b && (h[2] === 0x03 || h[2] === 0x05))) {
       return { valid: false, reason: 'File header does not match a valid ZIP archive.' };
+    }
+    if (
+      ext === '.webp' &&
+      h.length >= 12 &&
+      !(
+        h[0] === 0x52 &&
+        h[1] === 0x49 &&
+        h[2] === 0x46 &&
+        h[3] === 0x46 &&
+        h[8] === 0x57 &&
+        h[9] === 0x45 &&
+        h[10] === 0x42 &&
+        h[11] === 0x50
+      )
+    ) {
+      return { valid: false, reason: 'File header does not match a valid WebP image.' };
+    }
+    if (ext === '.psd' && !(h[0] === 0x38 && h[1] === 0x42 && h[2] === 0x50 && h[3] === 0x53)) {
+      return { valid: false, reason: 'File header does not match a valid Adobe Photoshop (PSD) file.' };
+    }
+    if (
+      ext === '.ai' &&
+      !(
+        (h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46) ||
+        (h[0] === 0x25 && h[1] === 0x21 && h[2] === 0x50 && h[3] === 0x53)
+      )
+    ) {
+      return { valid: false, reason: 'File header does not match a valid Adobe Illustrator (AI) file.' };
+    }
+    if (
+      ext === '.cdr' &&
+      !(
+        (h[0] === 0x52 && h[1] === 0x49 && h[2] === 0x46 && h[3] === 0x46) ||
+        (h[0] === 0x50 && h[1] === 0x4b && (h[2] === 0x03 || h[2] === 0x05))
+      )
+    ) {
+      return { valid: false, reason: 'File header does not match a valid CorelDRAW (CDR) file.' };
     }
   }
 
@@ -161,6 +241,44 @@ export function verifySignedDownloadToken(
     return { valid: true, payload: parsed };
   } catch {
     return { valid: false, reason: 'Corrupt payload.' };
+  }
+}
+
+export interface CheckoutSessionPayload {
+  orderId: string;
+  customerId: string;
+  expiresAt: number;
+}
+
+export function createCheckoutSessionToken(payload: CheckoutSessionPayload, secret: string): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(`chk:${encoded}`).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyCheckoutSessionToken(
+  token: string | undefined,
+  secret: string,
+  nowMs = Date.now()
+): { valid: boolean; payload?: CheckoutSessionPayload } {
+  if (!token) return { valid: false };
+  const parts = token.split('.');
+  if (parts.length !== 2) return { valid: false };
+  const [encoded, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', secret).update(`chk:${encoded}`).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return { valid: false };
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as CheckoutSessionPayload;
+    if (!parsed.orderId || !parsed.customerId || !parsed.expiresAt || nowMs > parsed.expiresAt) {
+      return { valid: false };
+    }
+    return { valid: true, payload: parsed };
+  } catch {
+    return { valid: false };
   }
 }
 

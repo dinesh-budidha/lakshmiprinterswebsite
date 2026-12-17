@@ -110,6 +110,9 @@ export function HomePage() {
                       <img
                         src={sec.imageUrl || settings.visitingCardUrl}
                         alt="Lakshmi Printers Official Visiting Card"
+                        width={640}
+                        height={384}
+                        fetchPriority="high"
                         referrerPolicy="no-referrer"
                         className="w-full h-auto object-cover"
                       />
@@ -613,6 +616,8 @@ export function HomePage() {
                       <img
                         src={img.imageUrl}
                         alt={img.title}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="max-h-full max-w-full object-contain"
                       />

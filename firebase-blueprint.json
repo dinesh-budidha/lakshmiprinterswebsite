@@ -48,6 +48,7 @@
         "address": { "type": "string", "maxLength": 400 },
         "city": { "type": "string", "maxLength": 80 },
         "state": { "type": "string", "maxLength": 80 },
+        "stateCode": { "type": "string", "maxLength": 5 },
         "pinCode": { "type": "string", "maxLength": 12 },
         "country": { "type": "string", "maxLength": 60 },
         "tags": { "type": "array" },

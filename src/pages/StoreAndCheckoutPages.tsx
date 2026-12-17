@@ -13,6 +13,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { auth } from '../lib/firebase';
 import { SeoHead } from '../components/SeoHead';
 import { Breadcrumbs } from '../components/Breadcrumbs';
 import { PrintSpecimenVisual } from '../components/PrintSpecimenVisual';
@@ -406,10 +407,20 @@ export function CheckoutPage() {
   });
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<OrderRecord | null>(null);
+  const [checkoutSessionToken, setCheckoutSessionToken] = useState<string>('');
   const [razorpayMeta, setRazorpayMeta] = useState<{ configured: boolean; keyId: string; orderId: string; mode: string } | null>(null);
   const [completed, setCompleted] = useState<{ order: OrderRecord; invoice: InvoiceRecord } | null>(null);
   const [paymentError, setPaymentError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const buildCheckoutHeaders = async (tokenOverride?: string): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const idToken = await auth.currentUser?.getIdToken().catch(() => undefined);
+    if (idToken) headers.Authorization = `Bearer ${idToken}`;
+    const tok = tokenOverride || checkoutSessionToken;
+    if (tok) headers['x-checkout-token'] = tok;
+    return headers;
+  };
 
   // Preview calculation (authoritative total is always computed on backend)
   const previewCalc = useMemo(
@@ -436,10 +447,11 @@ export function CheckoutPage() {
 
   // Track abandoned checkout ONLY if customer is signed in AND explicitly gave consent
   const handleSaveAbandonIntent = async () => {
-    if (!user?.uid || !marketingConsent || checkoutItems.length === 0) return;
+    if (!user?.uid || !auth.currentUser || !marketingConsent || checkoutItems.length === 0) return;
+    const headers = await buildCheckoutHeaders();
     await fetch('/api/checkout/abandon', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         customerId: user.uid,
         customerName: billing.fullName,
@@ -459,9 +471,10 @@ export function CheckoutPage() {
     try {
       const customerId = user?.uid || `guest-${billing.email.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
       await handleSaveAbandonIntent();
+      const headers = await buildCheckoutHeaders();
       const res = await fetch('/api/payments/create-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           customerId,
           items: checkoutItems.map((i) => ({ productId: i.productId, quantity: i.quantity })),
@@ -474,6 +487,8 @@ export function CheckoutPage() {
         setPaymentError(json.error || 'Could not initialize order.');
         return;
       }
+      const sessionTok = String(json.checkoutSessionToken || '');
+      setCheckoutSessionToken(sessionTok);
       setPendingOrder(json.order);
       setRazorpayMeta(json.razorpay);
 
@@ -493,14 +508,16 @@ export function CheckoutPage() {
             prefill: { name: billing.fullName, email: billing.email, contact: billing.mobile },
             theme: { color: '#D6231F' },
             handler: async (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+              const vHeaders = await buildCheckoutHeaders(sessionTok);
               const vRes = await fetch('/api/payments/verify', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: vHeaders,
                 body: JSON.stringify({
                   orderId: json.order.id,
                   razorpayOrderId: resp.razorpay_order_id,
                   razorpayPaymentId: resp.razorpay_payment_id,
                   razorpaySignature: resp.razorpay_signature,
+                  checkoutSessionToken: sessionTok,
                 }),
               });
               const vJson = await vRes.json();
@@ -529,10 +546,16 @@ export function CheckoutPage() {
     setBusy(true);
     setPaymentError('');
     try {
+      const headers = await buildCheckoutHeaders();
       const res = await fetch('/api/payments/test-outcome', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: pendingOrder.id, outcome, method: 'UPI (Razorpay Test Mode)' }),
+        headers,
+        body: JSON.stringify({
+          orderId: pendingOrder.id,
+          outcome,
+          method: 'UPI (Razorpay Test Mode)',
+          checkoutSessionToken,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -559,19 +582,26 @@ export function CheckoutPage() {
     orderId?: string
   ) => {
     if (!completed) return;
+    const headers = await buildCheckoutHeaders();
     const res = await fetch('/api/files/sign-download', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         resourceType,
         resourceId,
         orderId,
         customerId: completed.order.customerId,
+        checkoutSessionToken,
       }),
     });
     const json = await res.json();
     if (res.ok && json.url) {
-      window.location.href = json.url;
+      const a = document.createElement('a');
+      a.href = json.url;
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     } else {
       showToast(json.error || 'Download authorization failed.');
     }

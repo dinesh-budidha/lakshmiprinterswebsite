@@ -46,11 +46,18 @@ export function CustomerLoginPage() {
       showToast('Signed in successfully.');
       navigate(redirect);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in.';
+      const msg = err instanceof Error ? err.message : '';
       if (msg.includes('operation-not-allowed')) {
         setError('Email/Password sign-in must be enabled in Firebase Console → Authentication → Sign-in method. You can use Google Sign-In below right away.');
+      } else if (
+        msg.includes('invalid-credential') ||
+        msg.includes('user-not-found') ||
+        msg.includes('wrong-password') ||
+        msg.includes('invalid-email')
+      ) {
+        setError('Invalid email or password.');
       } else {
-        setError(msg);
+        setError('Unable to sign in right now. Please try again.');
       }
     } finally {
       setBusy(false);
@@ -62,9 +69,13 @@ export function CustomerLoginPage() {
     setBusy(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      const idToken = await cred.user.getIdToken();
       await fetch('/api/customer/profile', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           uid: cred.user.uid,
           fullName: cred.user.displayName || 'Customer',
@@ -91,7 +102,12 @@ export function CustomerLoginPage() {
       await sendPasswordResetEmail(auth, email);
       setResetSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send password reset email.');
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('user-not-found') || msg.includes('invalid-email')) {
+        setResetSent(true);
+      } else {
+        setError('Could not send password reset email right now.');
+      }
     }
   };
 
@@ -170,9 +186,13 @@ export function CustomerRegisterPage() {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: fullName });
       await sendEmailVerification(cred.user).catch(() => {});
+      const idToken = await cred.user.getIdToken();
       await fetch('/api/customer/profile', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({ uid: cred.user.uid, fullName, email, mobile }),
       });
       showToast('Account created! Please verify your email address.');
@@ -194,9 +214,13 @@ export function CustomerRegisterPage() {
     setBusy(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      const idToken = await cred.user.getIdToken();
       await fetch('/api/customer/profile', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           uid: cred.user.uid,
           fullName: cred.user.displayName || 'Customer',
@@ -306,10 +330,20 @@ export function CustomerAccountPage() {
     emailOptIn: true,
   });
 
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+
+  const getCustomerHeaders = useCallback(async (extra: Record<string, string> = {}) => {
+    const idToken = await auth.currentUser?.getIdToken().catch(() => undefined);
+    return idToken ? { ...extra, Authorization: `Bearer ${idToken}` } : { ...extra };
+  }, []);
+
   const loadDashboard = useCallback(async () => {
     if (!user?.uid) return;
+    const headers = await getCustomerHeaders();
     const res = await fetch(
-      `/api/customer/dashboard?customerId=${encodeURIComponent(user.uid)}&email=${encodeURIComponent(user.email || '')}`
+      `/api/customer/dashboard?customerId=${encodeURIComponent(user.uid)}&email=${encodeURIComponent(user.email || '')}`,
+      { headers }
     );
     if (res.ok) {
       const json = await res.json();
@@ -331,7 +365,7 @@ export function CustomerAccountPage() {
         setProfileForm((p) => ({ ...p, fullName: user.displayName || '' }));
       }
     }
-  }, [user?.uid, user?.email, user?.displayName]);
+  }, [user?.uid, user?.email, user?.displayName, getCustomerHeaders]);
 
   useEffect(() => {
     loadDashboard();
@@ -364,9 +398,10 @@ export function CustomerAccountPage() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const stateObj = INDIAN_STATES.find((s) => s.name === profileForm.state);
+    const headers = await getCustomerHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch('/api/customer/profile', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         uid: user.uid,
         email: user.email,
@@ -378,6 +413,8 @@ export function CustomerAccountPage() {
     if (res.ok) {
       showToast('Profile and preferences saved.');
       loadDashboard();
+    } else {
+      showToast('Unable to save profile changes.');
     }
   };
 
@@ -386,28 +423,76 @@ export function CustomerAccountPage() {
     resourceId: string,
     orderId?: string
   ) => {
+    const headers = await getCustomerHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch('/api/files/sign-download', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ resourceType, resourceId, orderId, customerId: user.uid }),
     });
     const json = await res.json();
     if (res.ok && json.url) {
-      window.location.href = json.url;
+      const a = document.createElement('a');
+      a.href = json.url;
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     } else {
       showToast(json.error || 'Could not authorize download.');
     }
   };
 
   const handleQuoteDecision = async (quoteId: string, decision: 'Accepted' | 'Rejected') => {
+    const headers = await getCustomerHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch(`/api/customer/quotations/${quoteId}/respond`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ customerId: user.uid, decision }),
     });
     if (res.ok) {
       showToast(`Quotation marked as ${decision}.`);
       loadDashboard();
+    }
+  };
+
+  const handleExportMyData = async () => {
+    setPrivacyBusy(true);
+    try {
+      const headers = await getCustomerHeaders();
+      const res = await fetch('/api/customer/export', { headers });
+      if (!res.ok) {
+        showToast('Could not export your account data.');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'lakshmi-printers-my-data.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Personal data export downloaded.');
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const handleDeleteAccountData = async () => {
+    setPrivacyBusy(true);
+    try {
+      const headers = await getCustomerHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/customer/delete', { method: 'POST', headers });
+      if (res.ok) {
+        showToast('Your CRM profile and marketing consents have been deleted.');
+        await logoutCustomer();
+      } else {
+        showToast('Unable to process data deletion request.');
+      }
+    } finally {
+      setPrivacyBusy(false);
+      setConfirmDeleteOpen(false);
     }
   };
 
@@ -638,61 +723,112 @@ export function CustomerAccountPage() {
         )}
 
         {tab === 'profile' && (
-          <form onSubmit={handleSaveProfile} className="max-w-2xl border border-slate-200 rounded-lg p-6 bg-white space-y-4">
-            <h2 className="text-lg font-bold font-display">Profile &amp; Saved Billing Details</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="p-name" className="block text-xs font-semibold text-slate-700">Full Name</label>
-                <input id="p-name" required value={profileForm.fullName} onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+          <div className="max-w-2xl space-y-6">
+            <form onSubmit={handleSaveProfile} className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
+              <h2 className="text-lg font-bold font-display">Profile &amp; Saved Billing Details</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="p-name" className="block text-xs font-semibold text-slate-700">Full Name</label>
+                  <input id="p-name" required value={profileForm.fullName} onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+                </div>
+                <div>
+                  <label htmlFor="p-mobile" className="block text-xs font-semibold text-slate-700">Mobile</label>
+                  <input id="p-mobile" value={profileForm.mobile} onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+                </div>
+                <div>
+                  <label htmlFor="p-company" className="block text-xs font-semibold text-slate-700">Company</label>
+                  <input id="p-company" value={profileForm.company} onChange={(e) => setProfileForm({ ...profileForm, company: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+                </div>
+                <div>
+                  <label htmlFor="p-gstin" className="block text-xs font-semibold text-slate-700">GSTIN</label>
+                  <input id="p-gstin" value={profileForm.gstin} onChange={(e) => setProfileForm({ ...profileForm, gstin: e.target.value.toUpperCase() })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono" />
+                </div>
               </div>
               <div>
-                <label htmlFor="p-mobile" className="block text-xs font-semibold text-slate-700">Mobile</label>
-                <input id="p-mobile" value={profileForm.mobile} onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+                <label htmlFor="p-addr" className="block text-xs font-semibold text-slate-700">Billing Address</label>
+                <input id="p-addr" value={profileForm.address} onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
               </div>
-              <div>
-                <label htmlFor="p-company" className="block text-xs font-semibold text-slate-700">Company</label>
-                <input id="p-company" value={profileForm.company} onChange={(e) => setProfileForm({ ...profileForm, company: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="p-city" className="block text-xs font-semibold text-slate-700">City</label>
+                  <input id="p-city" value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
+                </div>
+                <div>
+                  <label htmlFor="p-state" className="block text-xs font-semibold text-slate-700">State</label>
+                  <select id="p-state" value={profileForm.state} onChange={(e) => setProfileForm({ ...profileForm, state: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white">
+                    {INDIAN_STATES.map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="p-pin" className="block text-xs font-semibold text-slate-700">PIN Code</label>
+                  <input id="p-pin" value={profileForm.pinCode} onChange={(e) => setProfileForm({ ...profileForm, pinCode: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono" />
+                </div>
               </div>
+              <div className="space-y-2 pt-2 text-xs text-slate-700">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={profileForm.emailOptIn} onChange={(e) => setProfileForm({ ...profileForm, emailOptIn: e.target.checked })} />
+                  <span>Receive order &amp; invoice emails</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={profileForm.whatsappOptIn} onChange={(e) => setProfileForm({ ...profileForm, whatsappOptIn: e.target.checked })} />
+                  <span>Opt-in to WhatsApp order, quotation &amp; appointment notifications</span>
+                </label>
+              </div>
+              <button type="submit" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0B4A99] rounded-md hover:bg-[#1A1A5E]">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Save Profile</span>
+              </button>
+            </form>
+
+            <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
               <div>
-                <label htmlFor="p-gstin" className="block text-xs font-semibold text-slate-700">GSTIN</label>
-                <input id="p-gstin" value={profileForm.gstin} onChange={(e) => setProfileForm({ ...profileForm, gstin: e.target.value.toUpperCase() })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono" />
+                <h3 className="text-base font-bold text-slate-950 font-display">Privacy &amp; Data Controls</h3>
+                <p className="mt-1 text-xs text-slate-600">
+                  Export a copy of your account history, or erase your saved CRM profile and active communication consents. Statutory GST tax invoices remain archived as required by Indian tax law.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={privacyBusy}
+                  onClick={handleExportMyData}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0B4A99] border border-[#0B4A99] rounded-md hover:bg-[#0B4A99]/5 disabled:opacity-60"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>Export My Data (JSON)</span>
+                </button>
+                {!confirmDeleteOpen ? (
+                  <button
+                    type="button"
+                    disabled={privacyBusy}
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    className="px-4 py-2 text-xs font-semibold text-[#D6231F] border border-red-200 rounded-md hover:bg-red-50 disabled:opacity-60"
+                  >
+                    Delete Saved Profile Data
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-md bg-red-50 border border-red-200">
+                    <span className="text-xs font-medium text-red-900">Confirm erasing CRM profile &amp; consents?</span>
+                    <button
+                      type="button"
+                      disabled={privacyBusy}
+                      onClick={handleDeleteAccountData}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-[#D6231F] rounded hover:bg-[#B11B18]"
+                    >
+                      Yes, Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteOpen(false)}
+                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
-            <div>
-              <label htmlFor="p-addr" className="block text-xs font-semibold text-slate-700">Billing Address</label>
-              <input id="p-addr" value={profileForm.address} onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label htmlFor="p-city" className="block text-xs font-semibold text-slate-700">City</label>
-                <input id="p-city" value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md" />
-              </div>
-              <div>
-                <label htmlFor="p-state" className="block text-xs font-semibold text-slate-700">State</label>
-                <select id="p-state" value={profileForm.state} onChange={(e) => setProfileForm({ ...profileForm, state: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white">
-                  {INDIAN_STATES.map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="p-pin" className="block text-xs font-semibold text-slate-700">PIN Code</label>
-                <input id="p-pin" value={profileForm.pinCode} onChange={(e) => setProfileForm({ ...profileForm, pinCode: e.target.value })} className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono" />
-              </div>
-            </div>
-            <div className="space-y-2 pt-2 text-xs text-slate-700">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={profileForm.emailOptIn} onChange={(e) => setProfileForm({ ...profileForm, emailOptIn: e.target.checked })} />
-                <span>Receive order &amp; invoice emails</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={profileForm.whatsappOptIn} onChange={(e) => setProfileForm({ ...profileForm, whatsappOptIn: e.target.checked })} />
-                <span>Opt-in to WhatsApp order, quotation &amp; appointment notifications</span>
-              </label>
-            </div>
-            <button type="submit" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0B4A99] rounded-md hover:bg-[#1A1A5E]">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Save Profile</span>
-            </button>
-          </form>
+          </div>
         )}
       </div>
     </div>
