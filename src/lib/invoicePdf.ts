@@ -1,13 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { InvoiceRecord, QuotationRecord, BusinessSettings } from '../types/domain';
-import { formatAmountPlain } from './gst';
+import { formatAmountPlain } from './gst.js';
 
-const OFFICIAL_INVOICE_TEMPLATE_PATH = path.resolve(
-  process.cwd(),
-  'public/assets/aistudio/Laxmi_Printers_Tax_Invoice_58f67079.pdf'
-);
+function resolveAssetFile(relPath: string): string {
+  const fromCwd = path.resolve(process.cwd(), relPath);
+  if (fs.existsSync(fromCwd)) return fromCwd;
+  try {
+    const fromModule = fileURLToPath(new URL(`../../${relPath}`, import.meta.url));
+    if (fs.existsSync(fromModule)) return fromModule;
+  } catch {
+    // ignore
+  }
+  return fromCwd;
+}
 
 function wrapText(text: string, maxChars: number): string[] {
   const words = text.replace(/\s+/g, ' ').trim().split(' ');
@@ -32,11 +40,12 @@ function wrapText(text: string, maxChars: number): string[] {
  * (`Laxmi_Printers_Tax_Invoice_58f67079.pdf`, A4: 595.28 x 841.89 pt) without altering its design.
  */
 export async function generateOfficialInvoicePdf(invoice: InvoiceRecord): Promise<Uint8Array> {
-  if (!fs.existsSync(OFFICIAL_INVOICE_TEMPLATE_PATH)) {
+  const templatePath = resolveAssetFile('public/assets/aistudio/Laxmi_Printers_Tax_Invoice_58f67079.pdf');
+  if (!fs.existsSync(templatePath)) {
     throw new Error('Official Lakshmi Printers Tax Invoice template PDF is missing.');
   }
 
-  const templateBytes = fs.readFileSync(OFFICIAL_INVOICE_TEMPLATE_PATH);
+  const templateBytes = fs.readFileSync(templatePath);
   const pdfDoc = await PDFDocument.load(templateBytes);
   const page = pdfDoc.getPage(0);
 
@@ -175,7 +184,7 @@ export async function generateQuotationPdf(
   const muted = rgb(0.42, 0.46, 0.54);
 
   // Embed official LP logo if present
-  const logoPath = path.resolve(process.cwd(), 'public/assets/aistudio/Lakshmi_Printers_Logo_99f7f1b0.jpeg');
+  const logoPath = resolveAssetFile('public/assets/aistudio/Lakshmi_Printers_Logo_99f7f1b0.jpeg');
   if (fs.existsSync(logoPath)) {
     const logoBytes = fs.readFileSync(logoPath);
     const logoImg = await pdfDoc.embedJpg(logoBytes);

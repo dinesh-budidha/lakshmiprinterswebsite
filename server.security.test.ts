@@ -618,3 +618,47 @@ test('Unknown API routes return JSON 404 and vercel.json configures SPA + API ro
   assert.equal(fs.existsSync(path.resolve(process.cwd(), 'api/index.ts')), true);
 });
 
+test('Google Admin session rejects unauthorized accounts and authorizes verified owner Google token cleanly', async () => {
+  const missingToken = await fetch(`${baseUrl}/api/admin/google-session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(missingToken.status, 400);
+
+  const nonAdminGoogle = await fetch(`${baseUrl}/api/admin/google-session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken: 'test-fb:uid-cust:customer@example.com' }),
+  });
+  assert.equal(nonAdminGoogle.status, 403);
+
+  const unverifiedOwnerGoogle = await fetch(`${baseUrl}/api/admin/google-session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken: 'test-fb:uid-owner:dineshgoudb@gmail.com:unverified' }),
+  });
+  assert.equal(unverifiedOwnerGoogle.status, 403);
+
+  const ownerGoogle = await fetch(`${baseUrl}/api/admin/google-session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken: 'test-fb:uid-owner:dineshgoudb@gmail.com' }),
+  });
+  assert.equal(ownerGoogle.status, 200);
+  const ownerJson = (await ownerGoogle.json()) as { token: string; adminEmail: string };
+  assert.equal(ownerJson.adminEmail, 'dineshgoudb@gmail.com');
+  assert.ok(ownerJson.token.length > 10);
+
+  // Verify returned session token AND direct verified Firebase ID token both authorize /api/admin/overview
+  const overviewViaSession = await fetch(`${baseUrl}/api/admin/overview`, {
+    headers: { Authorization: `Bearer ${ownerJson.token}` },
+  });
+  assert.equal(overviewViaSession.status, 200);
+
+  const overviewViaStatelessIdToken = await fetch(`${baseUrl}/api/admin/overview`, {
+    headers: { Authorization: 'Bearer test-fb:uid-owner:dineshgoudb@gmail.com' },
+  });
+  assert.equal(overviewViaStatelessIdToken.status, 200);
+});
+

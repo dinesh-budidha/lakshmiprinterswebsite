@@ -11,6 +11,49 @@ interface AuthStatus {
   adminEmail?: string;
   needsFirstRunClaim: boolean;
   envPasscodeConfigured: boolean;
+  sessionSecretConfigured?: boolean;
+}
+
+interface ParsedApiResponse<T> {
+  data: T | null;
+  parseError?: string;
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<ParsedApiResponse<T>> {
+  const raw = await res.text();
+  if (!raw.trim()) {
+    return { data: null, parseError: `Authentication server returned an empty response (HTTP ${res.status}).` };
+  }
+  try {
+    return { data: JSON.parse(raw) as T };
+  } catch {
+    return {
+      data: null,
+      parseError: `Authentication server error (HTTP ${res.status}). Please retry or verify backend deployment.`,
+    };
+  }
+}
+
+function formatGoogleAuthError(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string') {
+    switch (err.code) {
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request':
+        return 'Google sign-in popup was closed before completing authentication.';
+      case 'auth/popup-blocked':
+        return 'Google sign-in popup was blocked by your browser. Please allow popups for this site and retry.';
+      case 'auth/unauthorized-domain':
+        return `This domain (${window.location.hostname}) is not authorized in Firebase Authentication settings.`;
+      case 'auth/network-request-failed':
+        return 'Network error communicating with Google authentication services.';
+      default:
+        break;
+    }
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return 'Google sign-in was cancelled or blocked by the browser popup.';
 }
 
 export function AdminLoginPage() {
@@ -28,16 +71,36 @@ export function AdminLoginPage() {
       navigate('/admin', { replace: true });
       return;
     }
+    let active = true;
     fetch('/api/admin/auth-status')
-      .then((r) => r.json())
-      .then((j: AuthStatus) => setStatus(j))
-      .catch(() =>
+      .then(async (r) => {
+        const parsed = await parseJsonSafe<AuthStatus & { error?: string }>(r);
+        if (!active) return;
+        if (r.ok && parsed.data) {
+          setStatus(parsed.data);
+        } else {
+          setStatus({
+            authenticated: false,
+            needsFirstRunClaim: false,
+            envPasscodeConfigured: false,
+          });
+          if (parsed.parseError) {
+            setError(parsed.parseError);
+          }
+        }
+      })
+      .catch(() => {
+        if (!active) return;
         setStatus({
           authenticated: false,
           needsFirstRunClaim: false,
           envPasscodeConfigured: false,
-        })
-      );
+        });
+        setError('Unable to reach authentication server.');
+      });
+    return () => {
+      active = false;
+    };
   }, [adminToken, navigate]);
 
   async function handleFirstRunClaim(e: React.FormEvent) {
@@ -58,12 +121,12 @@ export function AdminLoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || 'Unable to initialize administrator credentials.');
+      const parsed = await parseJsonSafe<{ token?: string; adminEmail?: string; error?: string }>(res);
+      if (!res.ok || !parsed.data?.token) {
+        setError(parsed.data?.error || parsed.parseError || 'Unable to initialize administrator credentials.');
         return;
       }
-      setAdminSession(json.token, json.adminEmail);
+      setAdminSession(parsed.data.token, parsed.data.adminEmail);
       showToast('Administrator access initialized and locked to your credentials.');
       navigate('/admin', { replace: true });
     } catch {
@@ -87,12 +150,12 @@ export function AdminLoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || 'Invalid administrator credentials.');
+      const parsed = await parseJsonSafe<{ token?: string; adminEmail?: string; error?: string }>(res);
+      if (!res.ok || !parsed.data?.token) {
+        setError(parsed.data?.error || parsed.parseError || 'Invalid administrator credentials.');
         return;
       }
-      setAdminSession(json.token, json.adminEmail);
+      setAdminSession(parsed.data.token, parsed.data.adminEmail);
       showToast('Signed in to Lakshmi Printers Admin Console.');
       navigate('/admin', { replace: true });
     } catch {
@@ -113,20 +176,20 @@ export function AdminLoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || 'This Google account is not authorized for administrator access.');
+      const parsed = await parseJsonSafe<{ token?: string; adminEmail?: string; error?: string }>(res);
+      if (!res.ok || !parsed.data?.token) {
+        setError(
+          parsed.data?.error ||
+            parsed.parseError ||
+            'This Google account is not authorized for administrator access.'
+        );
         return;
       }
-      setAdminSession(json.token, json.adminEmail);
-      showToast(`Verified administrator session: ${json.adminEmail}`);
+      setAdminSession(parsed.data.token, parsed.data.adminEmail);
+      showToast(`Verified administrator session: ${parsed.data.adminEmail}`);
       navigate('/admin', { replace: true });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Google sign-in was cancelled or blocked by the browser popup.'
-      );
+      setError(formatGoogleAuthError(err));
     } finally {
       setBusy(false);
     }

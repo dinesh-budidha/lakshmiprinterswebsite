@@ -47,7 +47,7 @@ import {
   INITIAL_PHYSICAL_PRODUCTS,
   INITIAL_SERVICES,
   INITIAL_WHATSAPP_TEMPLATES,
-} from '../data/seedData';
+} from '../data/seedData.js';
 
 export interface DownloadLog {
   id: string;
@@ -259,6 +259,14 @@ function getAdminSessionSecret(): string {
     return crypto.createHash('sha256').update(`lp-admin-session:${configured}`).digest('hex');
   }
   return fallbackEphemeralSecret;
+}
+
+export function hasPersistentAdminSessionSecret(): boolean {
+  return Boolean(
+    (process.env.ADMIN_SESSION_SECRET || '').trim() ||
+      (process.env.DOWNLOAD_SIGNING_SECRET || '').trim() ||
+      (process.env.ADMIN_PASSCODE || '').trim()
+  );
 }
 
 export function issueAdminSession(email: string): string {

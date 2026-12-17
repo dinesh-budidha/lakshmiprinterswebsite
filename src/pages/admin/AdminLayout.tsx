@@ -33,6 +33,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { auth } from '../../lib/firebase';
 import type { FinancialAnalyticsSummary, DateRangeFilter } from '../../lib/analytics';
 import type {
   AbandonedCheckout,
@@ -204,7 +205,7 @@ const NAV_GROUPS = [
 ];
 
 export function AdminLayout() {
-  const { adminToken, adminEmail, logoutAdmin, data, refreshData, showToast } = useApp();
+  const { adminToken, adminEmail, setAdminSession, logoutAdmin, data, refreshData, showToast } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -219,14 +220,35 @@ export function AdminLayout() {
       if (adminToken) {
         headers.set('Authorization', `Bearer ${adminToken}`);
       }
-      const res = await fetch(url, { ...init, headers });
+      let res = await fetch(url, { ...init, headers });
+      if (res.status === 401 && auth.currentUser) {
+        try {
+          const freshIdToken = await auth.currentUser.getIdToken(true);
+          const sessionRes = await fetch('/api/admin/google-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken: freshIdToken }),
+          });
+          if (sessionRes.ok) {
+            const sessionJson = (await sessionRes.json()) as { token?: string; adminEmail?: string };
+            if (sessionJson.token) {
+              setAdminSession(sessionJson.token, sessionJson.adminEmail);
+              const retryHeaders = new Headers(init?.headers || {});
+              retryHeaders.set('Authorization', `Bearer ${sessionJson.token}`);
+              res = await fetch(url, { ...init, headers: retryHeaders });
+            }
+          }
+        } catch {
+          // Fall through to logout below
+        }
+      }
       if (res.status === 401) {
         await logoutAdmin();
         navigate('/admin/login', { replace: true });
       }
       return res;
     },
-    [adminToken, logoutAdmin, navigate]
+    [adminToken, setAdminSession, logoutAdmin, navigate]
   );
 
   const reloadAdmin = useCallback(async () => {
