@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
@@ -37,7 +38,9 @@ import { generateOfficialInvoicePdf, generateQuotationPdf, generateResourcePdf }
 import { computeBusinessAnalytics, type DateRangeFilter } from './src/lib/analytics';
 import type { InvoiceRecord, OrderRecord, PaymentRecord, QuotationRecord } from './src/types/domain';
 
-const PORT = Number(process.env.PORT || 3000);
+const portArgIdx = process.argv.indexOf('--port');
+const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+const PORT = Number.isFinite(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT || 3000);
 const DOWNLOAD_SIGNING_SECRET =
   process.env.DOWNLOAD_SIGNING_SECRET || crypto.randomBytes(32).toString('hex');
 const AUTHORIZED_ADMIN_EMAILS = new Set([
@@ -487,7 +490,7 @@ function upsertCustomerInCrm(params: {
   saveStore();
 }
 
-export async function createApp(options: { attachVite?: boolean } = {}) {
+export async function createApp(options: { attachVite?: boolean; httpServer?: http.Server } = {}) {
   const attachVite = options.attachVite ?? process.env.NODE_ENV !== 'test';
   const app = express();
   app.disable('x-powered-by');
@@ -2491,8 +2494,13 @@ export async function createApp(options: { attachVite?: boolean } = {}) {
   // ---------------------------------------------------------------------------
   if (attachVite) {
     if (process.env.NODE_ENV !== 'production') {
+      const isHmrDisabled = process.env.DISABLE_HMR === 'true';
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          hmr: isHmrDisabled ? false : true,
+          ws: options.httpServer ? { server: options.httpServer } : isHmrDisabled ? false : undefined,
+        },
         appType: 'spa',
       });
       app.use(vite.middlewares);
@@ -2509,8 +2517,15 @@ export async function createApp(options: { attachVite?: boolean } = {}) {
 }
 
 async function startServer() {
-  const app = await createApp({ attachVite: true });
-  app.listen(PORT, '0.0.0.0', () => {
+  getStore();
+  const httpServer = http.createServer();
+  const app = await createApp({ attachVite: true, httpServer });
+  httpServer.on('request', app);
+  httpServer.on('error', (err) => {
+    console.error('Failed to bind Lakshmi Printers server:', err);
+    process.exit(1);
+  });
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Lakshmi Printers full-stack platform running on http://localhost:${PORT}`);
   });
 }
