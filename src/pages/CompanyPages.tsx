@@ -246,8 +246,18 @@ export function ClientsPage() {
             <Link
               key={client.id}
               to={`/clients/${client.slug}`}
-              className="border border-slate-200 rounded-lg p-6 hover:border-[#0B4A99] transition-colors bg-white"
+              className="border border-slate-200 rounded-lg p-6 hover:border-[#0B4A99] transition-colors bg-white flex flex-col"
             >
+              {client.logoUrl && (
+                <div className="mb-4 h-20 w-full rounded-md bg-slate-50 border border-slate-100 flex items-center justify-center p-2 overflow-hidden">
+                  <img
+                    src={client.logoUrl}
+                    alt={`${client.companyName} logo`}
+                    className="max-h-full max-w-full object-contain"
+                    loading="lazy"
+                  />
+                </div>
+              )}
               <div className="text-xs text-slate-500">{client.industry} · {client.location}</div>
               <h2 className="mt-1 text-lg font-bold text-slate-950 font-display">{client.companyName}</h2>
               <p className="mt-2 text-sm text-slate-600 line-clamp-3">{client.description}</p>
@@ -297,8 +307,21 @@ export function ClientDetailPage() {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
       <SeoHead title={`${client.companyName} – Client Profile | Lakshmi Printers`} description={client.description} />
       <Breadcrumbs items={[{ label: 'Our Clients', to: '/clients' }, { label: client.companyName }]} />
-      <div className="text-xs font-semibold text-[#0B4A99]">{client.industry} · {client.location}</div>
-      <h1 className="mt-2 text-3xl font-extrabold text-slate-950 font-display">{client.companyName}</h1>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+        {client.logoUrl && (
+          <div className="h-24 w-48 shrink-0 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center p-3 overflow-hidden">
+            <img
+              src={client.logoUrl}
+              alt={`${client.companyName} logo`}
+              className="max-h-full max-w-full object-contain"
+            />
+          </div>
+        )}
+        <div>
+          <div className="text-xs font-semibold text-[#0B4A99]">{client.industry} · {client.location}</div>
+          <h1 className="mt-2 text-3xl font-extrabold text-slate-950 font-display">{client.companyName}</h1>
+        </div>
+      </div>
       <p className="mt-4 text-slate-600 leading-relaxed">{client.description}</p>
       {client.partnershipDescription && (
         <div className="mt-6 p-5 bg-[#F8F9FB] border border-slate-200 rounded-lg text-sm text-slate-700">

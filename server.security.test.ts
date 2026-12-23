@@ -130,6 +130,49 @@ test('Customer endpoints and admin endpoints reject unauthenticated and cross-cu
 });
 
 test('Checkout recomputes price server-side, verifies payment HMAC, issues sequential invoice, and enforces download limits', async () => {
+  // Online payments default to paused (false) so /api/payments/create-order rejects with 400
+  const pausedOrderResp = await fetch(`${baseUrl}/api/payments/create-order`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${FB_USER_1}`,
+    },
+    body: JSON.stringify({
+      customerId: 'cust-uid-1',
+      items: [{ productId: 'dp-corp-visiting-pack', quantity: 1 }],
+      billing: {
+        fullName: 'Ramesh Kumar',
+        email: 'cust1@example.com',
+        mobile: '9876543210',
+        address: 'Plot 5, Medchal',
+        city: 'Medchal',
+        state: 'Telangana',
+        stateCode: '36',
+        pinCode: '501401',
+        country: 'India',
+      },
+    }),
+  });
+  assert.equal(pausedOrderResp.status, 400);
+
+  // Enable online payments via admin settings to test the full Razorpay flow
+  const loginResp = await fetch(`${baseUrl}/api/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'lp-test-admin-pass-2026' }),
+  });
+  assert.equal(loginResp.status, 200);
+  const { token: setupAdminToken } = (await loginResp.json()) as { token: string };
+  const enablePayResp = await fetch(`${baseUrl}/api/admin/settings`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${setupAdminToken}`,
+    },
+    body: JSON.stringify({ paymentsEnabled: true }),
+  });
+  assert.equal(enablePayResp.status, 200);
+
   // Reject non-guest customerId without verified Firebase token
   const spoofedCustOrder = await fetch(`${baseUrl}/api/payments/create-order`, {
     method: 'POST',
@@ -661,4 +704,97 @@ test('Google Admin session rejects unauthorized accounts and authorizes verified
   });
   assert.equal(overviewViaStatelessIdToken.status, 200);
 });
+
+test('₹0 free digital product, flexible file re-uploads, and extended image formats work end-to-end', async () => {
+  // Create a ₹0 digital product
+  const createDpResp = await fetch(`${baseUrl}/api/admin/collection/digitalProducts`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: 'Free Starter Brochure Guide',
+      slug: 'free-starter-brochure-guide',
+      category: 'Brochures',
+      description: 'Free printable starter guide',
+      pricePaise: 0,
+      gstRatePercent: 0,
+      hsnSac: '998314',
+      formats: ['DOCX'],
+      downloadLimit: 10,
+      status: 'published',
+    }),
+  });
+  assert.equal(createDpResp.status, 201);
+  const { item: createdDp } = (await createDpResp.json()) as { item: { id: string } };
+
+  // Upload a .docx file to the product
+  const docxForm = new FormData();
+  docxForm.append('purpose', 'digitalProduct');
+  docxForm.append('productId', createdDp.id);
+  docxForm.append('file', new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00])], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), 'starter.docx');
+  const docxResp = await fetch(`${baseUrl}/api/admin/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: docxForm,
+  });
+  assert.equal(docxResp.status, 201);
+
+  // Re-upload a .txt file to replace the previous product file
+  const txtPayload = 'Updated starter brochure instructions 2026';
+  const txtForm = new FormData();
+  txtForm.append('purpose', 'digitalProduct');
+  txtForm.append('productId', createdDp.id);
+  txtForm.append('file', new Blob([txtPayload], { type: 'text/plain' }), 'starter-updated.txt');
+  const txtResp = await fetch(`${baseUrl}/api/admin/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: txtForm,
+  });
+  assert.equal(txtResp.status, 201);
+
+  // Free download endpoint serves the replaced .txt file with attachment & nosniff headers
+  const freeDlResp = await fetch(`${baseUrl}/api/store/${createdDp.id}/free-download`);
+  assert.equal(freeDlResp.status, 200);
+  assert.equal(freeDlResp.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok((freeDlResp.headers.get('content-disposition') || '').includes('attachment'));
+  assert.equal(await freeDlResp.text(), txtPayload);
+
+  // Priced digital product rejects free-download endpoint with 403
+  const pricedDlResp = await fetch(`${baseUrl}/api/store/dp-corp-visiting-pack/free-download`);
+  assert.equal(pricedDlResp.status, 403);
+
+  // BMP photo upload succeeds for image purpose
+  const bmpForm = new FormData();
+  bmpForm.append('purpose', 'image');
+  bmpForm.append('file', new Blob([new Uint8Array([0x42, 0x4d, 0x10, 0x00, 0x00, 0x00])], { type: 'image/bmp' }), 'client-logo.bmp');
+  const bmpResp = await fetch(`${baseUrl}/api/admin/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: bmpForm,
+  });
+  assert.equal(bmpResp.status, 201);
+  const bmpJson = (await bmpResp.json()) as { publicUrl: string };
+  assert.ok(bmpJson.publicUrl.startsWith('/uploads/'));
+
+  // Re-upload a free download file via downloadFileId
+  const bootResp = await fetch(`${baseUrl}/api/public/bootstrap`);
+  const boot = (await bootResp.json()) as { downloadFiles: Array<{ id: string }> };
+  const targetFreeId = boot.downloadFiles[0].id;
+  const reupFreeForm = new FormData();
+  reupFreeForm.append('purpose', 'freeDownload');
+  reupFreeForm.append('downloadFileId', targetFreeId);
+  reupFreeForm.append('file', new Blob(['Replacement free resource'], { type: 'text/plain' }), 'guide-v2.txt');
+  const reupFreeResp = await fetch(`${baseUrl}/api/admin/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: reupFreeForm,
+  });
+  assert.equal(reupFreeResp.status, 201);
+  const checkFreeResp = await fetch(`${baseUrl}/api/downloads/${targetFreeId}/file`);
+  assert.equal(checkFreeResp.status, 200);
+  assert.equal(await checkFreeResp.text(), 'Replacement free resource');
+});
+
 

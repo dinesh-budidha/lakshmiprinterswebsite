@@ -69,6 +69,44 @@ const SYSTEM_TABS = [
   { id: 'TRASH', label: 'Trash' },
 ];
 
+function formatGmailAuthError(err: unknown): { message: string; showOAuthHelp: boolean } {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const code = (err as { code?: string })?.code || '';
+  const combined = `${code} ${raw}`.toLowerCase();
+
+  if (combined.includes('access_denied') || combined.includes('verification process') || combined.includes('developer-approved')) {
+    return {
+      message:
+        'Google blocked sign-in (Error 403: access_denied) because the OAuth app is in Testing mode and this Gmail address is not approved as a test user yet.',
+      showOAuthHelp: true,
+    };
+  }
+  if (combined.includes('popup-closed-by-user') || combined.includes('cancelled-popup-request')) {
+    return {
+      message:
+        'The Google sign-in popup was closed before completing authorization. If Google showed "Access blocked / Error 403: access_denied", add your Gmail under Test users in Google Cloud Console first.',
+      showOAuthHelp: true,
+    };
+  }
+  if (combined.includes('popup-blocked')) {
+    return {
+      message: 'Browser blocked the Google sign-in popup. Please allow pop-ups for this site and try again.',
+      showOAuthHelp: false,
+    };
+  }
+  if (combined.includes('unauthorized-domain')) {
+    return {
+      message:
+        'This website domain is not listed in Firebase Authorized Domains. Add your Vercel domain under Firebase Console → Authentication → Settings → Authorized domains.',
+      showOAuthHelp: true,
+    };
+  }
+  return {
+    message: raw || 'Google sign-in was cancelled or blocked. Please allow pop-ups and try again.',
+    showOAuthHelp: false,
+  };
+}
+
 export function AdminGmailPage() {
   const { overview } = useAdmin();
   const { showToast } = useApp();
@@ -81,6 +119,7 @@ export function AdminGmailPage() {
   const [googleUser, setGoogleUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [showOAuthHelp, setShowOAuthHelp] = useState(false);
 
   // Live Gmail data state
   const [profile, setProfile] = useState<GmailProfile | null>(null);
@@ -238,6 +277,7 @@ export function AdminGmailPage() {
   const handleLogin = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
+    setShowOAuthHelp(false);
     setApiError(null);
     try {
       const result = await signInWithGmailPopup();
@@ -245,11 +285,9 @@ export function AdminGmailPage() {
       setToken(result.accessToken);
       setNeedsAuth(false);
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Google sign-in was cancelled or blocked. Please allow pop-ups and try again.';
-      setAuthNotice(msg);
+      const formatted = formatGmailAuthError(err);
+      setAuthNotice(formatted.message);
+      setShowOAuthHelp(formatted.showOAuthHelp);
     } finally {
       setIsLoggingIn(false);
     }
@@ -541,12 +579,35 @@ export function AdminGmailPage() {
             )}
 
             {authNotice && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800"
-              >
-                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-600" />
-                <span>{authNotice}</span>
+              <div className="space-y-3">
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800"
+                >
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-600" />
+                  <span>{authNotice}</span>
+                </div>
+                {showOAuthHelp && (
+                  <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+                    <div className="font-semibold">How to fix Google OAuth access (one-time setup):</div>
+                    <ol className="list-decimal list-inside space-y-1 text-amber-900">
+                      <li>
+                        Open Google Cloud Console for project{' '}
+                        <span className="font-mono font-semibold">gen-lang-client-0747938289</span>.
+                      </li>
+                      <li>
+                        Go to <strong>APIs &amp; Services → OAuth consent screen → Audience / Test users</strong>.
+                      </li>
+                      <li>
+                        Add <span className="font-mono font-semibold">lakshmiprinters7977@gmail.com</span>{' '}
+                        (and <span className="font-mono">dineshgoudb@gmail.com</span>) as Test users and click <strong>Save</strong>.
+                      </li>
+                      <li>
+                        Alternatively, complete Google OAuth verification and publish the app to Production.
+                      </li>
+                    </ol>
+                  </div>
+                )}
               </div>
             )}
 

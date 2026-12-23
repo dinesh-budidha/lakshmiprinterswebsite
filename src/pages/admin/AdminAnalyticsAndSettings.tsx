@@ -730,6 +730,34 @@ export function AdminSettingsPage() {
           </div>
         </div>
 
+        {/* Digital Store Payment Mode Toggle */}
+        <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-[#0F172A]">
+                Digital Store Online Payments (Razorpay)
+              </h2>
+              <p className="text-xs text-[#64748B] max-w-2xl">
+                When turned OFF, ₹0 digital products download free directly and priced digital
+                products show a <strong>Request Price on WhatsApp</strong> button with pre-filled
+                product details. Turn this ON whenever you are ready to accept online Razorpay
+                payments.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2.5 cursor-pointer shrink-0 select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(form.paymentsEnabled)}
+                onChange={(e) => setForm({ ...form, paymentsEnabled: e.target.checked })}
+                className="w-4 h-4 accent-[#0B4A99]"
+              />
+              <span className="text-xs font-semibold text-[#0F172A]">
+                {form.paymentsEnabled ? 'Online Payments Enabled' : 'Paused (WhatsApp Quote Mode)'}
+              </span>
+            </label>
+          </div>
+        </div>
+
         {/* GST, Invoice & Official Bank Details */}
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
           <h2 className="text-base font-bold text-[#0F172A]">

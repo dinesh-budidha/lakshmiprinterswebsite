@@ -61,6 +61,7 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
     "emailTemplateId": "tpl-email-abandoned",
     "whatsappTemplateId": "tpl-wa-abandoned"
   },
+  "paymentsEnabled": false,
   "updatedAt": "2026-12-15T08:00:00.000Z"
 };
 

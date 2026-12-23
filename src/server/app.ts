@@ -632,7 +632,10 @@ export function createApiApp(): express.Express {
     } = store.settings;
 
     res.json({
-      settings: publicSettings,
+      settings: {
+        ...publicSettings,
+        paymentsEnabled: Boolean(store.settings.paymentsEnabled),
+      },
       pages: store.pages.filter((p) => p.status === 'published'),
       services: store.services
         .filter((s) => s.status === 'published')
@@ -674,9 +677,11 @@ export function createApiApp(): express.Express {
     if (file.storageKey) {
       const safePath = resolveSafeFilePath(PUBLIC_UPLOAD_DIR, file.storageKey);
       if (safePath && fs.existsSync(safePath)) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'no-store');
         res.setHeader(
           'Content-Disposition',
-          `attachment; filename="${sanitizeDownloadFilename(path.basename(file.storageKey), 'resource.pdf')}"`
+          `attachment; filename="${sanitizeDownloadFilename(path.basename(file.storageKey), 'resource.bin')}"`
         );
         return res.sendFile(safePath);
       }
@@ -709,6 +714,69 @@ export function createApiApp(): express.Express {
     const safeName = `${file.id}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    return res.send(Buffer.from(pdfBytes));
+  });
+
+  // Free (₹0) Digital Store Product Direct Download (no payment/login required; strictly rejects priced products)
+  app.get('/api/store/:id/free-download', rateLimit(30, 60_000), async (req, res) => {
+    const store = getStore();
+    const product = store.digitalProducts.find(
+      (p) => p.id === req.params.id && p.status === 'published'
+    );
+    if (!product) {
+      return res.status(404).json({ error: 'Digital product not found.' });
+    }
+    if (product.pricePaise > 0) {
+      return res.status(403).json({
+        error: 'This digital product is priced. Please request pricing on WhatsApp or complete checkout.',
+      });
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    const uploadedMeta = store.productFiles.find((pf) => pf.productId === product.id);
+    store.downloadLogs.unshift({
+      id: `dlog-${crypto.randomUUID().slice(0, 8)}`,
+      orderId: 'FREE-0',
+      productId: product.id,
+      customerId: 'public-free',
+      customerEmail: 'free-download',
+      fileName: uploadedMeta?.fileName || `${product.slug}.pdf`,
+      downloadedAt: new Date().toISOString(),
+    });
+    if (store.downloadLogs.length > 500) store.downloadLogs.length = 500;
+    saveStore();
+
+    if (uploadedMeta) {
+      const safePath = resolveSafeFilePath(PRIVATE_UPLOAD_DIR, uploadedMeta.storageKey);
+      if (safePath && fs.existsSync(safePath)) {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${sanitizeDownloadFilename(uploadedMeta.fileName, 'template.bin')}"`
+        );
+        return res.sendFile(safePath);
+      }
+    }
+
+    const pdfBytes = await generateResourcePdf({
+      title: `Free Digital Template: ${product.name}`,
+      subtitle: `${product.category} · Included Formats: ${product.formats.join(', ')}`,
+      settings: store.settings,
+      sections: [
+        {
+          heading: '1. About This Free Resource',
+          body: product.description || 'Complimentary digital design resource from Lakshmi Printers.',
+        },
+        {
+          heading: '2. Print & Usage Support',
+          body: `Need custom design modifications or bulk printing? Contact Lakshmi Printers on WhatsApp at +91 ${store.settings.phone} or email ${store.settings.email}.`,
+        },
+      ],
+    });
+    const safePackName = sanitizeDownloadFilename(`${product.slug}-free.pdf`, 'free-template.pdf');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safePackName}"`);
     return res.send(Buffer.from(pdfBytes));
   });
 
@@ -1068,6 +1136,11 @@ export function createApiApp(): express.Express {
     }
 
     const store = getStore();
+    if (!store.settings.paymentsEnabled && !process.env.RAZORPAY_KEY_ID) {
+      return res.status(400).json({
+        error: 'Online payments are currently paused. Please request pricing via WhatsApp or download free (₹0) items directly.',
+      });
+    }
     const resolvedItems: Array<{
       productId: string;
       name: string;
@@ -2021,6 +2094,7 @@ export function createApiApp(): express.Express {
     bankAccountNumber: z.string().trim().max(40).optional(),
     bankBranch: z.string().trim().max(120).optional(),
     bankIfscCode: z.string().trim().max(20).optional(),
+    paymentsEnabled: z.boolean().optional(),
     abandonedCheckout: z
       .object({
         enabled: z.boolean().optional(),
@@ -2087,24 +2161,75 @@ export function createApiApp(): express.Express {
     fs.writeFileSync(target, req.file.buffer);
 
     const safeOriginalName = sanitizeDownloadFilename(req.file.originalname, storageKey);
+    const detectedFormat = ext ? ext.slice(1).toUpperCase() : 'FILE';
+    const sizeLabel =
+      req.file.size >= 1024 * 1024
+        ? `${(req.file.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(req.file.size / 1024))} KB`;
+
+    const store = getStore();
     if (isPrivate && req.body?.productId) {
-      const store = getStore();
+      const productId = String(req.body.productId);
+      // Replace any previous uploaded file for this product so re-uploads immediately take effect
+      const previousFiles = store.productFiles.filter((pf) => pf.productId === productId);
+      for (const prev of previousFiles) {
+        const oldPath = resolveSafeFilePath(PRIVATE_UPLOAD_DIR, prev.storageKey);
+        if (oldPath && fs.existsSync(oldPath)) {
+          try {
+            fs.unlinkSync(oldPath);
+          } catch {
+            // ignore cleanup errors
+          }
+        }
+      }
+      store.productFiles = store.productFiles.filter((pf) => pf.productId !== productId);
       store.productFiles.unshift({
         id: `pf-${crypto.randomUUID().slice(0, 8)}`,
-        productId: String(req.body.productId),
+        productId,
         fileName: safeOriginalName,
         storageKey,
-        mimeType: req.file.mimetype,
+        mimeType: req.file.mimetype || 'application/octet-stream',
         sizeBytes: req.file.size,
         createdAt: new Date().toISOString(),
       });
+      const product = store.digitalProducts.find((p) => p.id === productId);
+      if (product) {
+        product.fileCount = 1;
+        product.updatedAt = new Date().toISOString();
+      }
       saveStore();
+      appendActivityLog('admin', 'Uploaded Product File', 'digitalProducts', `Attached ${safeOriginalName} to ${productId}`);
+    }
+
+    if (purpose === 'freeDownload' && req.body?.downloadFileId) {
+      const dlId = String(req.body.downloadFileId);
+      const dlRecord = store.downloadFiles.find((f) => f.id === dlId);
+      if (dlRecord) {
+        if (dlRecord.storageKey) {
+          const oldPath = resolveSafeFilePath(PUBLIC_UPLOAD_DIR, dlRecord.storageKey);
+          if (oldPath && fs.existsSync(oldPath)) {
+            try {
+              fs.unlinkSync(oldPath);
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+        }
+        dlRecord.storageKey = storageKey;
+        dlRecord.format = detectedFormat;
+        dlRecord.sizeLabel = sizeLabel;
+        dlRecord.uploadedAt = new Date().toISOString();
+        saveStore();
+        appendActivityLog('admin', 'Re-uploaded Download File', 'downloadFiles', `Updated file for ${dlId}: ${safeOriginalName}`);
+      }
     }
 
     return res.status(201).json({
       storageKey,
       publicUrl: isPrivate ? undefined : `/uploads/${storageKey}`,
       originalName: safeOriginalName,
+      format: detectedFormat,
+      sizeLabel,
       sizeBytes: req.file.size,
     });
   });
@@ -2143,8 +2268,8 @@ export function createApiApp(): express.Express {
     if (colName === 'digitalProducts') {
       const price = Number(cleanBody.pricePaise ?? 0);
       const gst = Number(cleanBody.gstRatePercent ?? 18);
-      if (!Number.isFinite(price) || price <= 0 || gst < 0 || gst > 28) {
-        return res.status(400).json({ error: 'Digital product must have positive price and valid GST rate (0–28%).' });
+      if (!Number.isFinite(price) || price < 0 || gst < 0 || gst > 28) {
+        return res.status(400).json({ error: 'Digital product must have a non-negative price (₹0 for free) and valid GST rate (0–28%).' });
       }
     }
     const store = getStore() as unknown as Record<string, Array<Record<string, unknown>>>;
@@ -2168,6 +2293,20 @@ export function createApiApp(): express.Express {
       return res.status(400).json({ error: 'Invalid JSON object payload.' });
     }
     const cleanBody = sanitizeUntrustedLinksDeep(req.body as Record<string, unknown>);
+    if (colName === 'digitalProducts') {
+      if (cleanBody.pricePaise !== undefined) {
+        const price = Number(cleanBody.pricePaise);
+        if (!Number.isFinite(price) || price < 0) {
+          return res.status(400).json({ error: 'Digital product price must be ₹0 or greater.' });
+        }
+      }
+      if (cleanBody.gstRatePercent !== undefined) {
+        const gst = Number(cleanBody.gstRatePercent);
+        if (!Number.isFinite(gst) || gst < 0 || gst > 28) {
+          return res.status(400).json({ error: 'GST rate must be between 0% and 28%.' });
+        }
+      }
+    }
     const store = getStore() as unknown as Record<string, Array<Record<string, unknown>>>;
     const keyField = colName === 'customers' ? 'uid' : 'id';
     const idx = store[colName].findIndex((x) => x[keyField] === req.params.id);

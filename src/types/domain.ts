@@ -45,6 +45,7 @@ export interface BusinessSettings {
     whatsappTemplateId: string;
   };
   // Integration status flags (secrets stay strictly in server process.env)
+  paymentsEnabled?: boolean;
   googleAnalyticsId?: string;
   googleSearchConsoleTag?: string;
   updatedAt: string;

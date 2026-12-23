@@ -3,6 +3,7 @@ import { Plus, Trash2, Upload, Check, X, Edit3 } from 'lucide-react';
 import { useAdmin } from './AdminLayout';
 import { useApp } from '../../context/AppContext';
 import { formatINR } from '../../lib/gst';
+import { formatFileSize } from '../../lib/whatsapp';
 
 function slugify(text: string) {
   return text
@@ -252,50 +253,177 @@ export function AdminServicesPage() {
   );
 }
 
+const PHOTO_ACCEPT = 'image/*,.png,.jpg,.jpeg,.jfif,.webp,.gif,.bmp,.tif,.tiff,.avif,.heic,.heif,.ico,.apng';
+
+const IMAGE_DIMENSION_GUIDES: Record<string, { recommended: string; supported: string; ratio: string }> = {
+  physicalProducts: {
+    recommended: '1200 × 900 px',
+    supported: 'Min 600 × 450 px · Max 4000 × 4000 px',
+    ratio: '4:3 landscape',
+  },
+  digitalProducts: {
+    recommended: '1200 × 900 px',
+    supported: 'Min 600 × 450 px · Max 4000 × 4000 px',
+    ratio: '4:3 landscape',
+  },
+  clients: {
+    recommended: '400 × 200 px (transparent PNG/WebP preferred)',
+    supported: 'Min 120 × 60 px · Max 2000 × 2000 px',
+    ratio: '2:1 horizontal logo',
+  },
+  gallery: {
+    recommended: '1200 × 900 px',
+    supported: 'Min 600 × 450 px · Max 4000 × 4000 px',
+    ratio: '4:3 landscape',
+  },
+  employees: {
+    recommended: '600 × 600 px (or 600 × 750 px portrait)',
+    supported: 'Min 300 × 300 px · Max 2500 × 2500 px',
+    ratio: '1:1 square',
+  },
+  portfolio: {
+    recommended: '1200 × 900 px',
+    supported: 'Min 600 × 450 px · Max 4000 × 4000 px',
+    ratio: '4:3 landscape',
+  },
+  blog: {
+    recommended: '1200 × 630 px',
+    supported: 'Min 600 × 315 px · Max 4000 × 4000 px',
+    ratio: '16:9 / OG wide',
+  },
+};
+
+function ImageSizeNote({ kind }: { kind: keyof typeof IMAGE_DIMENSION_GUIDES }) {
+  const guide = IMAGE_DIMENSION_GUIDES[kind];
+  if (!guide) return null;
+  return (
+    <p className="text-[11px] text-[#64748B] leading-relaxed">
+      Supported: PNG, JPG, JPEG, WebP, GIF, BMP, TIFF, AVIF, HEIC, ICO · Recommended:{' '}
+      <span className="font-semibold text-[#334155]">{guide.recommended}</span> ({guide.ratio}) ·{' '}
+      {guide.supported} · Max 25 MB.
+    </p>
+  );
+}
+
 export function AdminPhysicalProductsPage() {
   const { overview, adminFetch, reloadAdmin } = useAdmin();
   const { refreshData, showToast } = useApp();
   const products = overview?.store.physicalProducts || [];
 
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Stationery');
   const [description, setDescription] = useState('');
   const [materials, setMaterials] = useState('350 GSM Art Card, Matte Paper');
   const [sizes, setSizes] = useState('Standard, Custom');
   const [finishes, setFinishes] = useState('Matte Lamination, Spot UV');
+  const [mainImage, setMainImage] = useState('');
+  const [status, setStatus] = useState<'published' | 'draft'>('published');
+  const [uploadingImg, setUploadingImg] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  async function handleCreate(e: React.FormEvent) {
+  function resetForm() {
+    setEditingId(null);
+    setName('');
+    setCategory('Stationery');
+    setDescription('');
+    setMaterials('350 GSM Art Card, Matte Paper');
+    setSizes('Standard, Custom');
+    setFinishes('Matte Lamination, Spot UV');
+    setMainImage('');
+    setStatus('published');
+  }
+
+  function startEdit(p: (typeof products)[number]) {
+    setEditingId(p.id);
+    setName(p.name);
+    setCategory(p.category);
+    setDescription(p.description || '');
+    setMaterials((p.materials || []).join(', '));
+    setSizes((p.sizes || []).join(', '));
+    setFinishes((p.finishes || []).join(', '));
+    setMainImage(p.mainImage || '');
+    setStatus(p.status === 'draft' ? 'draft' : 'published');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function uploadProductImage(file: File, targetProductId?: string) {
+    setUploadingImg(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('purpose', 'image');
+      const res = await adminFetch('/api/admin/upload', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || 'Image upload failed.');
+        return;
+      }
+      if (targetProductId) {
+        const updateRes = await adminFetch(`/api/admin/collection/physicalProducts/${targetProductId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mainImage: json.publicUrl }),
+        });
+        if (updateRes.ok) {
+          if (editingId === targetProductId) setMainImage(json.publicUrl);
+          await reloadAdmin();
+          await refreshData();
+          showToast('Product image updated.');
+        }
+      } else {
+        setMainImage(json.publicUrl);
+        showToast(`Uploaded "${json.originalName}"`);
+      }
+    } finally {
+      setUploadingImg(false);
+    }
+  }
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    const res = await adminFetch('/api/admin/collection/physicalProducts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: name.trim(),
-        slug: slugify(name),
-        category,
-        description: description.trim(),
-        materials: materials.split(',').map((s) => s.trim()).filter(Boolean),
-        sizes: sizes.split(',').map((s) => s.trim()).filter(Boolean),
-        finishes: finishes.split(',').map((s) => s.trim()).filter(Boolean),
-        customizations: ['Logo & Branding', 'Custom Bulk Quantities'],
-        featured: false,
-        status: 'published',
-      }),
-    });
+    const payload = {
+      name: name.trim(),
+      slug: slugify(name),
+      category: category.trim() || 'Stationery',
+      description: description.trim(),
+      mainImage: mainImage || undefined,
+      materials: materials.split(',').map((s) => s.trim()).filter(Boolean),
+      sizes: sizes.split(',').map((s) => s.trim()).filter(Boolean),
+      finishes: finishes.split(',').map((s) => s.trim()).filter(Boolean),
+      customizations: ['Logo & Branding', 'Custom Bulk Quantities'],
+      featured: false,
+      status,
+    };
+
+    const res = editingId
+      ? await adminFetch(`/api/admin/collection/physicalProducts/${editingId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      : await adminFetch('/api/admin/collection/physicalProducts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
     if (res.ok) {
-      setName('');
-      setDescription('');
+      resetForm();
       await reloadAdmin();
       await refreshData();
-      showToast('Physical product added (Request a Quote workflow).');
+      showToast(editingId ? 'Physical product updated.' : 'Physical product added (Request a Quote workflow).');
+    } else {
+      const json = await res.json().catch(() => ({}));
+      showToast(json.error || 'Could not save physical product.');
     }
   }
 
   async function deleteProduct(id: string) {
     const res = await adminFetch(`/api/admin/collection/physicalProducts/${id}`, { method: 'DELETE' });
     if (res.ok) {
+      if (editingId === id) resetForm();
       await reloadAdmin();
       await refreshData();
       showToast('Physical product removed.');
@@ -304,14 +432,27 @@ export function AdminPhysicalProductsPage() {
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleCreate} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
-        <div>
-          <h2 className="text-base font-bold text-[#0F172A]">Add Physical Print Product (No Public Pricing)</h2>
-          <p className="text-xs text-[#64748B]">
-            Physical items use Request a Quote exclusively. Specify materials, sizes, and finishes.
-          </p>
+      <form onSubmit={handleSave} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-[#0F172A]">
+              {editingId ? 'Edit Physical Print Product' : 'Add Physical Print Product (No Public Pricing)'}
+            </h2>
+            <p className="text-xs text-[#64748B]">
+              Physical items use Request a Quote exclusively. Specify materials, sizes, finishes, and product photo.
+            </p>
+          </div>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-3 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+            >
+              Cancel Edit
+            </button>
+          )}
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <input
             type="text"
             value={name}
@@ -327,6 +468,15 @@ export function AdminPhysicalProductsPage() {
             placeholder="Category"
             className="h-10 px-3.5 rounded-lg border border-[#CBD5E1] text-sm"
           />
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as 'published' | 'draft')}
+            aria-label="Product status"
+            className="h-10 px-3 rounded-lg border border-[#CBD5E1] text-sm bg-white"
+          >
+            <option value="published">Published</option>
+            <option value="draft">Draft (Hidden)</option>
+          </select>
         </div>
         <textarea
           rows={2}
@@ -358,12 +508,39 @@ export function AdminPhysicalProductsPage() {
             className="h-9 px-3 rounded-lg border border-[#CBD5E1] text-xs"
           />
         </div>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              {uploadingImg ? 'Uploading...' : mainImage ? 'Re-upload Product Photo' : 'Upload Product Photo'}
+              <input
+                type="file"
+                accept={PHOTO_ACCEPT}
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) uploadProductImage(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {mainImage && (
+              <div className="inline-flex items-center gap-2 text-xs text-[#475569]">
+                <img src={mainImage} alt="Preview" className="w-10 h-10 object-cover rounded border border-[#CBD5E1]" />
+                <button type="button" onClick={() => setMainImage('')} className="text-red-600 hover:underline">
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+          <ImageSizeNote kind="physicalProducts" />
+        </div>
         <button
           type="submit"
           className="px-4 py-2 rounded-lg bg-[#1A1A5E] text-white text-xs font-semibold inline-flex items-center gap-1.5"
         >
           <Plus className="w-3.5 h-3.5" />
-          Add Physical Product
+          {editingId ? 'Update Physical Product' : 'Add Physical Product'}
         </button>
       </form>
 
@@ -375,43 +552,82 @@ export function AdminPhysicalProductsPage() {
         </div>
         <div className="divide-y divide-[#E2E8F0]">
           {products.map((p) => (
-            <div key={p.id} className="px-6 py-4 flex items-center justify-between gap-4">
-              <div>
-                <div className="font-semibold text-sm text-[#0F172A]">{p.name}</div>
-                <div className="text-xs text-[#64748B]">
-                  {p.category} · Materials: {p.materials.join(', ')}
+            <div key={p.id} className="px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                {p.mainImage && (
+                  <img
+                    src={p.mainImage}
+                    alt={p.name}
+                    className="w-12 h-9 object-cover rounded border border-[#E2E8F0] shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm text-[#0F172A]">
+                    {p.name}{' '}
+                    {p.status === 'draft' && (
+                      <span className="text-[11px] font-medium text-amber-700 ml-1">(Draft)</span>
+                    )}
+                  </div>
+                  <div className="text-xs text-[#64748B]">
+                    {p.category} · Materials: {p.materials.join(', ')}
+                  </div>
                 </div>
               </div>
-              {confirmDeleteId === p.id ? (
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      deleteProduct(p.id);
-                      setConfirmDeleteId(null);
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="px-2.5 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {p.mainImage ? 'Re-upload Photo' : 'Upload Photo'}
+                  <input
+                    type="file"
+                    accept={PHOTO_ACCEPT}
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) uploadProductImage(f, p.id);
+                      e.target.value = '';
                     }}
-                    className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
-                  >
-                    Delete
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(null)}
-                    className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
+                  />
+                </label>
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteId(p.id)}
-                  aria-label={`Delete product ${p.name}`}
-                  className="p-1.5 rounded border border-red-200 text-red-600"
+                  onClick={() => startEdit(p)}
+                  aria-label={`Edit product ${p.name}`}
+                  title="Edit"
+                  className="p-1.5 rounded border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Edit3 className="w-3.5 h-3.5" />
                 </button>
-              )}
+                {confirmDeleteId === p.id ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        deleteProduct(p.id);
+                        setConfirmDeleteId(null);
+                      }}
+                      className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(p.id)}
+                    aria-label={`Delete product ${p.name}`}
+                    className="p-1.5 rounded border border-red-200 text-red-600"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -425,47 +641,66 @@ export function AdminDigitalStorePage() {
   const { refreshData, showToast } = useApp();
   const products = overview?.store.digitalProducts || [];
   const productFiles = overview?.store.productFiles || [];
+  const paymentsEnabled = Boolean(overview?.store.settings?.paymentsEnabled);
 
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Business Card Templates');
   const [description, setDescription] = useState('');
-  const [priceRupees, setPriceRupees] = useState(499);
+  const [priceRupees, setPriceRupees] = useState(0);
   const [gstRate, setGstRate] = useState(18);
   const [hsnSac, setHsnSac] = useState('998391');
   const [formats, setFormats] = useState('CDR, PDF, AI');
   const [downloadLimit, setDownloadLimit] = useState(5);
+  const [previewImage, setPreviewImage] = useState('');
+  const [status, setStatus] = useState<'published' | 'draft'>('published');
+  const [pendingUploadFile, setPendingUploadFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) return;
-    const res = await adminFetch('/api/admin/collection/digitalProducts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: name.trim(),
-        slug: slugify(name),
-        category,
-        description: description.trim(),
-        formats: formats.split(',').map((s) => s.trim()).filter(Boolean),
-        pricePaise: Math.round(Number(priceRupees) * 100),
-        gstRatePercent: Number(gstRate),
-        hsnSac,
-        downloadLimit: Number(downloadLimit) || 5,
-        fileCount: 1,
-        featured: false,
-        status: 'published',
-        seoTitle: `${name.trim()} | Lakshmi Printers Digital Store`,
-        metaDescription: description.trim(),
-      }),
-    });
-    if (res.ok) {
-      setName('');
-      setDescription('');
-      await reloadAdmin();
-      await refreshData();
-      showToast('Digital store product published.');
+  function resetForm() {
+    setEditingId(null);
+    setName('');
+    setCategory('Business Card Templates');
+    setDescription('');
+    setPriceRupees(0);
+    setGstRate(18);
+    setHsnSac('998391');
+    setFormats('CDR, PDF, AI');
+    setDownloadLimit(5);
+    setPreviewImage('');
+    setStatus('published');
+    setPendingUploadFile(null);
+  }
+
+  function startEdit(p: (typeof products)[number]) {
+    setEditingId(p.id);
+    setName(p.name);
+    setCategory(p.category);
+    setDescription(p.description || '');
+    setPriceRupees(Math.round((p.pricePaise || 0) / 100));
+    setGstRate(p.gstRatePercent ?? 18);
+    setHsnSac(p.hsnSac || '998391');
+    setFormats((p.formats || []).join(', '));
+    setDownloadLimit(p.downloadLimit || 5);
+    setPreviewImage(p.previewImage || '');
+    setStatus(p.status === 'draft' ? 'draft' : 'published');
+    setPendingUploadFile(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function uploadPreviewImage(file: File) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('purpose', 'image');
+    const res = await adminFetch('/api/admin/upload', { method: 'POST', body: fd });
+    const json = await res.json();
+    if (!res.ok) {
+      showToast(json.error || 'Preview image upload failed.');
+      return;
     }
+    setPreviewImage(json.publicUrl);
+    showToast(`Preview image uploaded: ${json.originalName}`);
   }
 
   async function uploadPrivateFile(productId: string, file: File) {
@@ -476,16 +711,75 @@ export function AdminDigitalStorePage() {
     const res = await adminFetch('/api/admin/upload', { method: 'POST', body: fd });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || 'Private file upload failed.');
-      return;
+      showToast(json.error || 'File upload failed.');
+      return false;
     }
     await reloadAdmin();
-    showToast(`Attached protected paid file "${json.originalName}"`);
+    await refreshData();
+    showToast(`Uploaded file "${json.originalName}" (${json.sizeLabel || formatFileSize(json.sizeBytes)})`);
+    return true;
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true);
+    try {
+      const normalizedPrice = Math.max(0, Number(priceRupees) || 0);
+      const payload = {
+        name: name.trim(),
+        slug: slugify(name),
+        category: category.trim() || 'Digital Templates',
+        description: description.trim(),
+        previewImage: previewImage || undefined,
+        formats: formats.split(',').map((s) => s.trim()).filter(Boolean),
+        pricePaise: Math.round(normalizedPrice * 100),
+        discountPricePaise: normalizedPrice === 0 ? 0 : undefined,
+        gstRatePercent: normalizedPrice === 0 ? 0 : Math.min(28, Math.max(0, Number(gstRate) || 0)),
+        hsnSac,
+        downloadLimit: Number(downloadLimit) || 5,
+        fileCount: 1,
+        featured: false,
+        status,
+        seoTitle: `${name.trim()} | Lakshmi Printers Digital Store`,
+        metaDescription: description.trim(),
+      };
+
+      const res = editingId
+        ? await adminFetch(`/api/admin/collection/digitalProducts/${editingId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          })
+        : await adminFetch('/api/admin/collection/digitalProducts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(json.error || 'Could not save digital product.');
+        return;
+      }
+      const savedId = editingId || json.item?.id;
+      if (savedId && pendingUploadFile) {
+        await uploadPrivateFile(savedId, pendingUploadFile);
+      } else {
+        await reloadAdmin();
+        await refreshData();
+      }
+      resetForm();
+      showToast(editingId ? 'Digital product updated.' : 'Digital store product published.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function deleteDigital(id: string) {
     const res = await adminFetch(`/api/admin/collection/digitalProducts/${id}`, { method: 'DELETE' });
     if (res.ok) {
+      if (editingId === id) resetForm();
       await reloadAdmin();
       await refreshData();
       showToast('Digital product deleted.');
@@ -494,8 +788,31 @@ export function AdminDigitalStorePage() {
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleCreate} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
-        <h2 className="text-base font-bold text-[#0F172A]">Add Digital Marketplace Product (INR + GST)</h2>
+      <div className="rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-4 py-3 text-xs text-[#334155]">
+        {paymentsEnabled ? (
+          <span>Online payments are currently <strong>enabled</strong>. Priced products use checkout and ₹0 items download directly.</span>
+        ) : (
+          <span>
+            Online payments are currently <strong>paused</strong>. Products priced at <strong>₹0</strong> offer instant Free Download. Products priced above <strong>₹0</strong> automatically direct customers to <strong>WhatsApp</strong> with the product details pre-filled for quoting. You can enable online payments later in <strong>Business Settings</strong>.
+          </span>
+        )}
+      </div>
+
+      <form onSubmit={handleSave} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-[#0F172A]">
+            {editingId ? 'Edit Digital Store Product' : 'Add Digital Store Product (₹0 Free or WhatsApp Quote)'}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-3 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+            >
+              Cancel Edit
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <input
             type="text"
@@ -516,7 +833,7 @@ export function AdminDigitalStorePage() {
             type="text"
             value={formats}
             onChange={(e) => setFormats(e.target.value)}
-            placeholder="Formats (CDR, PDF, AI)"
+            placeholder="Formats (PDF, DOCX, CDR, ZIP, PNG...)"
             className="h-10 px-3.5 rounded-lg border border-[#CBD5E1] text-sm"
           />
         </div>
@@ -527,12 +844,13 @@ export function AdminDigitalStorePage() {
           placeholder="Describe included files, print bleed, and customization..."
           className="w-full p-3 rounded-lg border border-[#CBD5E1] text-sm"
         />
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <div>
-            <label className="block text-[11px] font-medium text-[#64748B] mb-1">Price (₹)</label>
+            <label className="block text-[11px] font-medium text-[#64748B] mb-1">Price (₹) — 0 = Free</label>
             <input
               type="number"
-              min={1}
+              min={0}
+              step="1"
               value={priceRupees}
               onChange={(e) => setPriceRupees(Number(e.target.value))}
               className="w-full h-9 px-3 rounded-lg border border-[#CBD5E1] text-sm tabular-nums"
@@ -568,13 +886,81 @@ export function AdminDigitalStorePage() {
               className="w-full h-9 px-3 rounded-lg border border-[#CBD5E1] text-sm tabular-nums"
             />
           </div>
+          <div>
+            <label className="block text-[11px] font-medium text-[#64748B] mb-1">Status</label>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as 'published' | 'draft')}
+              className="w-full h-9 px-3 rounded-lg border border-[#CBD5E1] text-sm bg-white"
+            >
+              <option value="published">Published</option>
+              <option value="draft">Draft</option>
+            </select>
+          </div>
         </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                {previewImage ? 'Re-upload Preview Image' : 'Upload Preview Image'}
+                <input
+                  type="file"
+                  accept={PHOTO_ACCEPT}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) uploadPreviewImage(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {previewImage && (
+                <div className="inline-flex items-center gap-2 text-xs text-[#475569]">
+                  <img src={previewImage} alt="Preview" className="w-10 h-8 object-cover rounded border border-[#CBD5E1]" />
+                  <button type="button" onClick={() => setPreviewImage('')} className="text-red-600 hover:underline">
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+            <ImageSizeNote kind="digitalProducts" />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                {pendingUploadFile
+                  ? `Selected: ${pendingUploadFile.name}`
+                  : editingId
+                    ? 'Replace Deliverable File (Any Type)'
+                    : 'Attach Deliverable File (Optional, Any Type)'}
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setPendingUploadFile(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+            <p className="text-[11px] text-[#64748B]">
+              Accepts PDF, DOCX, XLSX, PPTX, PNG, JPG, CDR, PSD, AI, ZIP, RAR, 7Z, TXT, CSV, or any other non-executable file (max 25 MB).
+            </p>
+          </div>
+        </div>
+
         <button
           type="submit"
-          className="px-4 py-2 rounded-lg bg-[#D6231F] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+          disabled={busy}
+          className="px-4 py-2 rounded-lg bg-[#D6231F] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
         >
           <Plus className="w-3.5 h-3.5" />
-          Publish Digital Product
+          {busy ? 'Saving...' : editingId ? 'Update Digital Product' : 'Publish Digital Product'}
         </button>
       </form>
 
@@ -587,33 +973,66 @@ export function AdminDigitalStorePage() {
         <div className="divide-y divide-[#E2E8F0]">
           {products.map((p) => {
             const attached = productFiles.filter((pf) => pf.productId === p.id);
+            const isFree = p.pricePaise <= 0;
             return (
               <div key={p.id} className="px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="font-semibold text-sm text-[#0F172A]">{p.name}</div>
-                  <div className="text-xs text-[#64748B]">
-                    {p.category} · {formatINR(p.pricePaise)} + {p.gstRatePercent}% GST · SAC{' '}
-                    {p.hsnSac} · Limit {p.downloadLimit}
-                  </div>
-                  <div className="text-[11px] text-[#0B4A99] mt-0.5">
-                    {attached.length > 0
-                      ? `Private file attached: ${attached[0].fileName}`
-                      : 'Uses licensed PDF pack (upload private ZIP/PDF/CDR to override)'}
+                <div className="flex items-center gap-3 min-w-0">
+                  {p.previewImage && (
+                    <img
+                      src={p.previewImage}
+                      alt={p.name}
+                      className="w-12 h-9 object-cover rounded border border-[#E2E8F0] shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-[#0F172A]">
+                      {p.name}{' '}
+                      {p.status === 'draft' && (
+                        <span className="text-[11px] font-medium text-amber-700 ml-1">(Draft)</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[#64748B]">
+                      {p.category} ·{' '}
+                      {isFree ? (
+                        <span className="font-semibold text-emerald-700">FREE (₹0 — Instant Download)</span>
+                      ) : (
+                        <>
+                          {formatINR(p.pricePaise)}
+                          {paymentsEnabled ? ` + ${p.gstRatePercent}% GST` : ' · WhatsApp Quote'}
+                        </>
+                      )}{' '}
+                      · Formats: {p.formats.join(', ')}
+                    </div>
+                    <div className="text-[11px] text-[#0B4A99] mt-0.5">
+                      {attached.length > 0
+                        ? `Attached file: ${attached[0].fileName} (${formatFileSize(attached[0].sizeBytes)})`
+                        : 'No custom file uploaded yet (uses starter PDF pack until you upload)'}
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <label className="px-3 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    Upload Paid File
+                    {attached.length > 0 ? 'Re-upload File' : 'Upload File'}
                     <input
                       type="file"
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) uploadPrivateFile(p.id, f);
+                        e.target.value = '';
                       }}
                     />
                   </label>
+                  <button
+                    type="button"
+                    onClick={() => startEdit(p)}
+                    aria-label={`Edit digital product ${p.name}`}
+                    title="Edit"
+                    className="p-1.5 rounded border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
                   {confirmDeleteId === p.id ? (
                     <div className="inline-flex items-center gap-1">
                       <button
@@ -660,31 +1079,96 @@ export function AdminFreeDownloadsPage() {
   const categories = overview?.store.downloadCategories || [];
   const files = overview?.store.downloadFiles || [];
 
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [categorySlug, setCategorySlug] = useState(categories[0]?.slug || 'print-ready-templates');
   const [storageKey, setStorageKey] = useState('');
   const [format, setFormat] = useState('PDF');
+  const [sizeLabel, setSizeLabel] = useState('Ready to download');
+  const [status, setStatus] = useState<'published' | 'draft'>('published');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  async function handleFileUpload(file: File) {
+  function resetForm() {
+    setEditingId(null);
+    setTitle('');
+    setDescription('');
+    setCategorySlug(categories[0]?.slug || 'print-ready-templates');
+    setStorageKey('');
+    setFormat('PDF');
+    setSizeLabel('Ready to download');
+    setStatus('published');
+  }
+
+  function startEdit(f: (typeof files)[number]) {
+    setEditingId(f.id);
+    setTitle(f.title);
+    setDescription(f.description || '');
+    setCategorySlug(f.categorySlug);
+    setStorageKey(f.storageKey || '');
+    setFormat(f.format || 'FILE');
+    setSizeLabel(f.sizeLabel || 'Ready to download');
+    setStatus(f.status === 'draft' ? 'draft' : 'published');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleFileUpload(file: File, targetDownloadId?: string) {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('purpose', 'freeDownload');
+    if (targetDownloadId) {
+      fd.append('downloadFileId', targetDownloadId);
+    }
     const res = await adminFetch('/api/admin/upload', { method: 'POST', body: fd });
     const json = await res.json();
     if (!res.ok) {
       showToast(json.error || 'Upload failed.');
       return;
     }
-    setStorageKey(json.storageKey);
-    setFormat(file.name.split('.').pop()?.toUpperCase() || 'PDF');
-    showToast(`Uploaded "${json.originalName}"`);
+    if (targetDownloadId) {
+      if (editingId === targetDownloadId) {
+        setStorageKey(json.storageKey);
+        setFormat(json.format || file.name.split('.').pop()?.toUpperCase() || 'FILE');
+        setSizeLabel(json.sizeLabel || 'Ready to download');
+      }
+      await reloadAdmin();
+      await refreshData();
+      showToast(`Re-uploaded file "${json.originalName}"`);
+    } else {
+      setStorageKey(json.storageKey);
+      setFormat(json.format || file.name.split('.').pop()?.toUpperCase() || 'FILE');
+      setSizeLabel(json.sizeLabel || 'Ready to download');
+      showToast(`Uploaded "${json.originalName}"`);
+    }
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
+
+    if (editingId) {
+      const res = await adminFetch(`/api/admin/collection/downloadFiles/${editingId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description.trim(),
+          categorySlug,
+          storageKey: storageKey || undefined,
+          format,
+          sizeLabel,
+          status,
+        }),
+      });
+      if (res.ok) {
+        resetForm();
+        await reloadAdmin();
+        await refreshData();
+        showToast('Download resource updated.');
+      }
+      return;
+    }
+
     const id = `dl-${Date.now()}`;
     const res = await adminFetch('/api/admin/collection/downloadFiles', {
       method: 'POST',
@@ -697,16 +1181,14 @@ export function AdminFreeDownloadsPage() {
         fileUrl: `/api/downloads/${id}/file`,
         storageKey: storageKey || undefined,
         format,
-        sizeLabel: 'Ready to download',
+        sizeLabel,
         downloadCount: 0,
-        status: 'published',
+        status,
         uploadedAt: new Date().toISOString(),
       }),
     });
     if (res.ok) {
-      setTitle('');
-      setDescription('');
-      setStorageKey('');
+      resetForm();
       await reloadAdmin();
       await refreshData();
       showToast('Free download published.');
@@ -716,6 +1198,7 @@ export function AdminFreeDownloadsPage() {
   async function deleteFile(id: string) {
     const res = await adminFetch(`/api/admin/collection/downloadFiles/${id}`, { method: 'DELETE' });
     if (res.ok) {
+      if (editingId === id) resetForm();
       await reloadAdmin();
       await refreshData();
       showToast('Download removed.');
@@ -724,9 +1207,22 @@ export function AdminFreeDownloadsPage() {
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleCreate} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
-        <h2 className="text-base font-bold text-[#0F172A]">Publish Free Download Resource</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <form onSubmit={handleSave} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-[#0F172A]">
+            {editingId ? 'Edit Free Download Resource' : 'Publish Free Download Resource'}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-3 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+            >
+              Cancel Edit
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <input
             type="text"
             value={title}
@@ -738,13 +1234,22 @@ export function AdminFreeDownloadsPage() {
           <select
             value={categorySlug}
             onChange={(e) => setCategorySlug(e.target.value)}
-            className="h-10 px-3 rounded-lg border border-[#CBD5E1] text-sm"
+            className="h-10 px-3 rounded-lg border border-[#CBD5E1] text-sm bg-white"
           >
             {categories.map((c) => (
               <option key={c.id} value={c.slug}>
                 {c.name}
               </option>
             ))}
+          </select>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as 'published' | 'draft')}
+            aria-label="Download status"
+            className="h-10 px-3 rounded-lg border border-[#CBD5E1] text-sm bg-white"
+          >
+            <option value="published">Published</option>
+            <option value="draft">Draft</option>
           </select>
         </div>
         <textarea
@@ -754,25 +1259,31 @@ export function AdminFreeDownloadsPage() {
           placeholder="Brief description of this free file..."
           className="w-full p-3 rounded-lg border border-[#CBD5E1] text-sm"
         />
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
-            <Upload className="w-3.5 h-3.5" />
-            {storageKey ? `Attached: ${storageKey}` : 'Upload File (PDF / ZIP / Image)'}
-            <input
-              type="file"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleFileUpload(f);
-              }}
-            />
-          </label>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-lg bg-[#1A1A5E] text-white text-xs font-semibold"
-          >
-            Publish Free Resource
-          </button>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              {storageKey ? `Re-upload File (${format})` : 'Upload File (Any Type)'}
+              <input
+                type="file"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleFileUpload(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-[#1A1A5E] text-white text-xs font-semibold"
+            >
+              {editingId ? 'Update Resource' : 'Publish Free Resource'}
+            </button>
+          </div>
+          <p className="text-[11px] text-[#64748B]">
+            Supports PDF, DOCX, XLSX, PPTX, PNG, JPG, CDR, PSD, AI, ZIP, RAR, 7Z, TXT, CSV, or any other non-executable file (max 25 MB).
+          </p>
         </div>
       </form>
 
@@ -782,43 +1293,72 @@ export function AdminFreeDownloadsPage() {
         </div>
         <div className="divide-y divide-[#E2E8F0]">
           {files.map((f) => (
-            <div key={f.id} className="px-6 py-3.5 flex items-center justify-between gap-4">
+            <div key={f.id} className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <div className="font-semibold text-sm text-[#0F172A]">{f.title}</div>
+                <div className="font-semibold text-sm text-[#0F172A]">
+                  {f.title}{' '}
+                  {f.status === 'draft' && (
+                    <span className="text-[11px] font-medium text-amber-700 ml-1">(Draft)</span>
+                  )}
+                </div>
                 <div className="text-xs text-[#64748B]">
-                  {f.categorySlug} · {f.format} · {f.downloadCount} downloads
+                  {f.categorySlug} · {f.format} · {f.sizeLabel} · {f.downloadCount} downloads
                 </div>
               </div>
-              {confirmDeleteId === f.id ? (
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      deleteFile(f.id);
-                      setConfirmDeleteId(null);
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="px-2.5 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {f.storageKey ? 'Re-upload' : 'Upload File'}
+                  <input
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleFileUpload(file, f.id);
+                      e.target.value = '';
                     }}
-                    className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
-                  >
-                    Delete
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(null)}
-                    className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
+                  />
+                </label>
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteId(f.id)}
-                  aria-label={`Delete free file ${f.title}`}
-                  className="p-1.5 rounded border border-red-200 text-red-600"
+                  onClick={() => startEdit(f)}
+                  aria-label={`Edit free file ${f.title}`}
+                  title="Edit"
+                  className="p-1.5 rounded border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Edit3 className="w-3.5 h-3.5" />
                 </button>
-              )}
+                {confirmDeleteId === f.id ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        deleteFile(f.id);
+                        setConfirmDeleteId(null);
+                      }}
+                      className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(f.id)}
+                    aria-label={`Delete free file ${f.title}`}
+                    className="p-1.5 rounded border border-red-200 text-red-600"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -835,6 +1375,7 @@ export function AdminBrandCollectionPage({
   const { overview, adminFetch, reloadAdmin } = useAdmin();
   const { refreshData, showToast } = useApp();
 
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [body, setBody] = useState('');
@@ -842,6 +1383,62 @@ export function AdminBrandCollectionPage({
   const [imageUrl, setImageUrl] = useState('');
   const [permissionConfirmed, setPermissionConfirmed] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  function resetForm() {
+    setEditingId(null);
+    setTitle('');
+    setSubtitle('');
+    setBody('');
+    setExtra('');
+    setImageUrl('');
+    setPermissionConfirmed(false);
+  }
+
+  function startEdit(rec: Record<string, unknown>) {
+    setEditingId(String(rec.id || ''));
+    if (mode === 'employees') {
+      setTitle(String(rec.name || ''));
+      setSubtitle(String(rec.designation || ''));
+      setExtra(String(rec.department || ''));
+      setBody(String(rec.biography || ''));
+      setImageUrl(String(rec.photoUrl || ''));
+    } else if (mode === 'clients') {
+      setTitle(String(rec.companyName || ''));
+      setSubtitle(String(rec.industry || ''));
+      setExtra(String(rec.location || ''));
+      setBody(String(rec.description || ''));
+      setImageUrl(String(rec.logoUrl || ''));
+      setPermissionConfirmed(Boolean(rec.permissionConfirmed));
+    } else if (mode === 'industries') {
+      setTitle(String(rec.name || ''));
+      const items = Array.isArray(rec.commonPrintItems) ? rec.commonPrintItems.join(', ') : '';
+      setSubtitle(items);
+      setBody(String(rec.description || ''));
+      setExtra('');
+      setImageUrl('');
+    } else if (mode === 'gallery') {
+      setTitle(String(rec.title || ''));
+      setSubtitle(String(rec.categorySlug || ''));
+      setBody(String(rec.description || ''));
+      setExtra('');
+      setImageUrl(String(rec.imageUrl || ''));
+    } else if (mode === 'portfolio') {
+      setTitle(String(rec.title || ''));
+      setSubtitle(String(rec.category || ''));
+      setExtra(String(rec.clientName || ''));
+      setBody(String(rec.description || ''));
+      const imgs = Array.isArray(rec.images) ? rec.images : [];
+      setImageUrl(String(imgs[0] || ''));
+    } else if (mode === 'blog') {
+      setTitle(String(rec.title || ''));
+      setSubtitle(String(rec.category || ''));
+      const tags = Array.isArray(rec.tags) ? rec.tags.join(', ') : '';
+      setExtra(tags);
+      setBody(String(rec.content || ''));
+      setImageUrl(String(rec.featuredImage || ''));
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   async function uploadPublicImage(file: File) {
     const fd = new FormData();
@@ -851,13 +1448,13 @@ export function AdminBrandCollectionPage({
     const json = await res.json();
     if (res.ok) {
       setImageUrl(json.publicUrl);
-      showToast('Image uploaded');
+      showToast(`Uploaded "${json.originalName}"`);
     } else {
       showToast(json.error || 'Upload failed');
     }
   }
 
-  async function handleAdd(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
 
@@ -872,10 +1469,7 @@ export function AdminBrandCollectionPage({
         department: extra.trim() || 'Production',
         biography: body.trim(),
         photoUrl: imageUrl || undefined,
-        skills: [],
-        responsibilities: [],
-        sortOrder: (overview?.store.employees.length || 0) + 1,
-        active: true,
+        ...(editingId ? {} : { skills: [], responsibilities: [], sortOrder: (overview?.store.employees.length || 0) + 1, active: true }),
       };
     } else if (mode === 'clients') {
       if (!permissionConfirmed) {
@@ -890,11 +1484,8 @@ export function AdminBrandCollectionPage({
         location: extra.trim() || 'Medchal, Telangana',
         description: body.trim(),
         logoUrl: imageUrl || undefined,
-        servicesSupplied: [],
-        projectPhotos: [],
         permissionConfirmed: true,
-        featured: true,
-        status: 'published',
+        ...(editingId ? {} : { servicesSupplied: [], projectPhotos: [], featured: true, status: 'published' }),
       };
     } else if (mode === 'industries') {
       col = 'industries';
@@ -903,7 +1494,7 @@ export function AdminBrandCollectionPage({
         slug: slugify(title),
         description: body.trim(),
         commonPrintItems: subtitle.split(',').map((s) => s.trim()).filter(Boolean),
-        sortOrder: (overview?.store.industries.length || 0) + 1,
+        ...(editingId ? {} : { sortOrder: (overview?.store.industries.length || 0) + 1 }),
       };
     } else if (mode === 'gallery') {
       col = 'galleryImages';
@@ -912,10 +1503,7 @@ export function AdminBrandCollectionPage({
         description: body.trim(),
         categorySlug: subtitle.trim() || 'branding-samples',
         imageUrl: imageUrl || '/assets/aistudio/Lakshmi_Printers_Visiting_Card_ae787b40.jpeg',
-        featured: false,
-        sortOrder: (overview?.store.galleryImages.length || 0) + 1,
-        status: 'published',
-        uploadedAt: new Date().toISOString(),
+        ...(editingId ? {} : { featured: false, sortOrder: (overview?.store.galleryImages.length || 0) + 1, status: 'published', uploadedAt: new Date().toISOString() }),
       };
     } else if (mode === 'portfolio') {
       col = 'portfolioProjects';
@@ -925,10 +1513,7 @@ export function AdminBrandCollectionPage({
         category: subtitle.trim() || 'Commercial Printing',
         description: body.trim(),
         images: imageUrl ? [imageUrl] : [],
-        servicesSupplied: [],
-        completionDate: new Date().toISOString().slice(0, 10),
-        featured: true,
-        status: 'published',
+        ...(editingId ? {} : { servicesSupplied: [], completionDate: new Date().toISOString().slice(0, 10), featured: true, status: 'published' }),
       };
     } else if (mode === 'blog') {
       col = 'blogPosts';
@@ -940,35 +1525,35 @@ export function AdminBrandCollectionPage({
         excerpt: body.trim().slice(0, 180),
         content: body.trim(),
         featuredImage: imageUrl || undefined,
-        author: 'Lakshmi Printers Editorial',
         seoTitle: `${title.trim()} | Lakshmi Printers Medchal`,
         metaDescription: body.trim().slice(0, 155),
-        status: 'published',
-        publishedAt: new Date().toISOString(),
+        ...(editingId ? {} : { author: 'Lakshmi Printers Editorial', status: 'published', publishedAt: new Date().toISOString() }),
       };
     }
 
-    const res = await adminFetch(`/api/admin/collection/${col}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const res = editingId
+      ? await adminFetch(`/api/admin/collection/${col}/${editingId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      : await adminFetch(`/api/admin/collection/${col}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
     if (res.ok) {
-      setTitle('');
-      setSubtitle('');
-      setBody('');
-      setExtra('');
-      setImageUrl('');
-      setPermissionConfirmed(false);
+      resetForm();
       await reloadAdmin();
       await refreshData();
-      showToast('Record added.');
+      showToast(editingId ? 'Record updated.' : 'Record added.');
     }
   }
 
   async function deleteRecord(col: string, id: string) {
     const res = await adminFetch(`/api/admin/collection/${col}/${id}`, { method: 'DELETE' });
     if (res.ok) {
+      if (editingId === id) resetForm();
       await reloadAdmin();
       await refreshData();
       showToast('Deleted record.');
@@ -1082,8 +1667,21 @@ export function AdminBrandCollectionPage({
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleAdd} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
-        <h2 className="text-base font-bold text-[#0F172A]">Add {current.label}</h2>
+      <form onSubmit={handleSave} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-[#0F172A]">
+            {editingId ? `Edit ${current.label}` : `Add ${current.label}`}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-3 py-1.5 rounded-md border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+            >
+              Cancel Edit
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <input
             type="text"
@@ -1133,22 +1731,50 @@ export function AdminBrandCollectionPage({
           placeholder="Description / Article content..."
           className="w-full p-3 rounded-lg border border-[#CBD5E1] text-sm"
         />
+        {mode !== 'industries' && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                {imageUrl
+                  ? 'Re-upload Photo / Logo'
+                  : mode === 'clients'
+                    ? 'Upload Client Logo'
+                    : mode === 'employees'
+                      ? 'Upload Employee Photo'
+                      : 'Upload Photo / Image'}
+                <input
+                  type="file"
+                  accept={PHOTO_ACCEPT}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) uploadPublicImage(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {imageUrl && (
+                <div className="inline-flex items-center gap-2 text-xs text-[#475569]">
+                  <img
+                    src={imageUrl}
+                    alt="Preview"
+                    className="h-10 w-10 object-contain rounded border border-[#CBD5E1] bg-white p-0.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl('')}
+                    className="text-red-600 hover:underline"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+            <ImageSizeNote kind={mode} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
-          {mode !== 'industries' && (
-            <label className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              {imageUrl ? 'Image Uploaded' : 'Upload Image / Logo'}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) uploadPublicImage(f);
-                }}
-              />
-            </label>
-          )}
           {mode === 'clients' && (
             <label className="inline-flex items-center gap-2 text-xs text-[#334155]">
               <input
@@ -1156,7 +1782,7 @@ export function AdminBrandCollectionPage({
                 checked={permissionConfirmed}
                 onChange={(e) => setPermissionConfirmed(e.target.checked)}
               />
-              Client permission confirmed to showcase name & logo
+              Client permission confirmed to showcase name &amp; logo
             </label>
           )}
           <button
@@ -1164,7 +1790,7 @@ export function AdminBrandCollectionPage({
             className="px-4 py-2 rounded-lg bg-[#1A1A5E] text-white text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
-            Save {current.label}
+            {editingId ? `Update ${current.label}` : `Save ${current.label}`}
           </button>
         </div>
       </form>
@@ -1182,46 +1808,76 @@ export function AdminBrandCollectionPage({
             </div>
           ) : (
             current.list.map((item) => {
-              const rec = item as unknown as Record<string, string>;
-              const displayTitle = rec.name || rec.companyName || rec.title || rec.id;
-              const displaySub =
-                rec.designation || rec.industry || rec.category || rec.categorySlug || '';
+              const rec = item as unknown as Record<string, unknown>;
+              const id = String(rec.id || '');
+              const displayTitle = String(rec.name || rec.companyName || rec.title || id);
+              const displaySub = String(
+                rec.designation || rec.industry || rec.category || rec.categorySlug || ''
+              );
+              const thumb = String(
+                rec.photoUrl ||
+                  rec.logoUrl ||
+                  rec.imageUrl ||
+                  rec.featuredImage ||
+                  (Array.isArray(rec.images) ? rec.images[0] : '') ||
+                  ''
+              );
               return (
-                <div key={rec.id} className="px-6 py-3.5 flex items-center justify-between gap-4">
-                  <div>
-                    <div className="font-semibold text-sm text-[#0F172A]">{displayTitle}</div>
-                    {displaySub && <div className="text-xs text-[#64748B]">{displaySub}</div>}
-                  </div>
-                  {confirmDeleteId === rec.id ? (
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          deleteRecord(current.col, rec.id);
-                          setConfirmDeleteId(null);
-                        }}
-                        className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
-                      >
-                        Cancel
-                      </button>
+                <div key={id} className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {thumb && (
+                      <img
+                        src={thumb}
+                        alt={displayTitle}
+                        className="w-10 h-10 object-contain rounded border border-[#E2E8F0] bg-white p-0.5 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-[#0F172A] truncate">{displayTitle}</div>
+                      {displaySub && <div className="text-xs text-[#64748B] truncate">{displaySub}</div>}
                     </div>
-                  ) : (
+                  </div>
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(rec.id)}
-                      aria-label={`Delete ${displayTitle}`}
-                      className="p-1.5 rounded border border-red-200 text-red-600"
+                      onClick={() => startEdit(rec)}
+                      aria-label={`Edit ${displayTitle}`}
+                      title="Edit"
+                      className="p-1.5 rounded border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC]"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-3.5 h-3.5" />
                     </button>
-                  )}
+                    {confirmDeleteId === id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteRecord(current.col, id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 rounded border border-[#CBD5E1] text-[11px]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(id)}
+                        aria-label={`Delete ${displayTitle}`}
+                        className="p-1.5 rounded border border-red-200 text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })

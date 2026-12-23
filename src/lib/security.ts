@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 
 export const ALLOWED_EXTENSIONS: Record<string, string[]> = {
-  artwork: ['.pdf', '.cdr', '.psd', '.ai', '.jpg', '.jpeg', '.png'],
-  digitalProduct: ['.pdf', '.cdr', '.psd', '.ai', '.jpg', '.jpeg', '.png', '.zip'],
-  freeDownload: ['.pdf', '.zip', '.jpg', '.jpeg', '.png'],
-  image: ['.jpg', '.jpeg', '.png', '.webp'],
+  artwork: ['.pdf', '.cdr', '.psd', '.ai', '.eps', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.avif', '.zip', '.doc', '.docx'],
+  digitalProduct: ['*'],
+  freeDownload: ['*'],
+  image: ['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.avif', '.heic', '.heif', '.ico', '.apng'],
 };
 
 export const ALLOWED_MIME_TYPES: Record<string, string[]> = {
@@ -12,31 +12,41 @@ export const ALLOWED_MIME_TYPES: Record<string, string[]> = {
     'application/pdf',
     'image/jpeg',
     'image/png',
+    'image/webp',
+    'image/gif',
+    'image/bmp',
+    'image/tiff',
+    'image/avif',
+    'application/zip',
+    'application/x-zip-compressed',
     'application/postscript',
     'application/illustrator',
     'image/vnd.adobe.photoshop',
     'application/octet-stream',
     'application/x-cdr',
     'application/vnd.corel-draw',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ],
-  digitalProduct: [
-    'application/pdf',
-    'application/zip',
-    'application/x-zip-compressed',
+  digitalProduct: ['*'],
+  freeDownload: ['*'],
+  image: [
     'image/jpeg',
+    'image/pjpeg',
     'image/png',
-    'application/postscript',
-    'image/vnd.adobe.photoshop',
+    'image/webp',
+    'image/gif',
+    'image/bmp',
+    'image/x-ms-bmp',
+    'image/tiff',
+    'image/avif',
+    'image/heic',
+    'image/heif',
+    'image/x-icon',
+    'image/vnd.microsoft.icon',
+    'image/apng',
     'application/octet-stream',
   ],
-  freeDownload: [
-    'application/pdf',
-    'application/zip',
-    'application/x-zip-compressed',
-    'image/jpeg',
-    'image/png',
-  ],
-  image: ['image/jpeg', 'image/png', 'image/webp'],
 };
 
 export interface FileValidationResult {
@@ -44,7 +54,7 @@ export interface FileValidationResult {
   reason?: string;
 }
 
-const DANGEROUS_INNER_EXTENSIONS = [
+const DANGEROUS_EXTENSIONS = [
   '.exe',
   '.dll',
   '.bat',
@@ -61,6 +71,24 @@ const DANGEROUS_INNER_EXTENSIONS = [
   '.html',
   '.htm',
   '.svg',
+  '.msi',
+  '.jar',
+  '.scr',
+];
+
+const DANGEROUS_ARCHIVE_DOWNLOAD_EXTENSIONS = [
+  '.exe',
+  '.dll',
+  '.bat',
+  '.cmd',
+  '.sh',
+  '.bash',
+  '.ps1',
+  '.vbs',
+  '.php',
+  '.phtml',
+  '.html',
+  '.htm',
   '.msi',
   '.jar',
   '.scr',
@@ -104,17 +132,25 @@ export function validateUploadedFile(params: {
   const dotIdx = lowerName.lastIndexOf('.');
   const ext = dotIdx >= 0 ? lowerName.slice(dotIdx) : '';
   const stem = dotIdx > 0 ? lowerName.slice(0, dotIdx) : '';
-  if (DANGEROUS_INNER_EXTENSIONS.some((bad) => stem.endsWith(bad) || stem.includes(`${bad}.`))) {
+  const isFlexibleAdminFile = params.category === 'digitalProduct' || params.category === 'freeDownload';
+  const blockedInner = isFlexibleAdminFile ? DANGEROUS_ARCHIVE_DOWNLOAD_EXTENSIONS : DANGEROUS_EXTENSIONS;
+
+  if (blockedInner.some((bad) => stem.endsWith(bad) || stem.includes(`${bad}.`))) {
     return { valid: false, reason: 'Double or executable extensions are not permitted.' };
   }
 
   const allowedExts = ALLOWED_EXTENSIONS[params.category];
-  if (!allowedExts.includes(ext)) {
+  if (allowedExts[0] === '*') {
+    if (ext && DANGEROUS_ARCHIVE_DOWNLOAD_EXTENSIONS.includes(ext)) {
+      return { valid: false, reason: `Executable or HTML file type "${ext}" is blocked for security.` };
+    }
+  } else if (!allowedExts.includes(ext)) {
     return { valid: false, reason: `File extension "${ext || 'none'}" is not permitted for ${params.category}.` };
   }
 
   const allowedMimes = ALLOWED_MIME_TYPES[params.category];
-  if (!allowedMimes.includes(params.mimeType.toLowerCase())) {
+  const normalizedMime = (params.mimeType || '').toLowerCase().trim();
+  if (allowedMimes[0] !== '*' && !allowedMimes.includes(normalizedMime)) {
     return { valid: false, reason: `MIME type "${params.mimeType}" is not permitted.` };
   }
 
@@ -127,8 +163,14 @@ export function validateUploadedFile(params: {
     if (ext === '.png' && !(h[0] === 0x89 && h[1] === 0x50 && h[2] === 0x4e && h[3] === 0x47)) {
       return { valid: false, reason: 'File header does not match a valid PNG image.' };
     }
-    if ((ext === '.jpg' || ext === '.jpeg') && !(h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff)) {
+    if ((ext === '.jpg' || ext === '.jpeg' || ext === '.jfif') && !(h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff)) {
       return { valid: false, reason: 'File header does not match a valid JPEG image.' };
+    }
+    if (ext === '.gif' && !(h[0] === 0x47 && h[1] === 0x49 && h[2] === 0x46 && h[3] === 0x38)) {
+      return { valid: false, reason: 'File header does not match a valid GIF image.' };
+    }
+    if (ext === '.bmp' && !(h[0] === 0x42 && h[1] === 0x4d)) {
+      return { valid: false, reason: 'File header does not match a valid BMP image.' };
     }
     if (ext === '.zip' && !(h[0] === 0x50 && h[1] === 0x4b && (h[2] === 0x03 || h[2] === 0x05))) {
       return { valid: false, reason: 'File header does not match a valid ZIP archive.' };

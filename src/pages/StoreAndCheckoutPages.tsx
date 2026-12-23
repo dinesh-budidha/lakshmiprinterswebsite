@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   AlertCircle,
   CreditCard,
+  MessageCircle,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
@@ -19,6 +21,12 @@ import { Breadcrumbs } from '../components/Breadcrumbs';
 import { PrintSpecimenVisual } from '../components/PrintSpecimenVisual';
 import { DeliveryAddressAutocomplete } from '../components/maps/DeliveryAddressAutocomplete';
 import { calculateInvoiceTotals, formatINR, INDIAN_STATES } from '../lib/gst';
+import {
+  buildCartWhatsAppUrl,
+  buildDigitalProductWhatsAppUrl,
+  getEffectiveDigitalPricePaise,
+  isFreeDigitalProduct,
+} from '../lib/whatsapp';
 import type { InvoiceRecord, OrderRecord } from '../types/domain';
 
 export function StorePage() {
@@ -50,7 +58,9 @@ export function StorePage() {
             Digital Products Marketplace
           </h1>
           <p className="mt-3 text-slate-600">
-            Print-ready editable templates in CDR, AI, PSD, PDF, PNG, and ZIP formats. Every verified purchase generates an official Lakshmi Printers GST Tax Invoice and unlocks secure downloads in your account.
+            {data.settings.paymentsEnabled
+              ? 'Print-ready editable templates in CDR, AI, PSD, PDF, PNG, ZIP, and other formats. Every verified purchase generates an official Lakshmi Printers GST Tax Invoice and unlocks secure downloads in your account.'
+              : 'Download ₹0 templates instantly for free. For priced digital files, click Request Price on WhatsApp and we will send pricing & delivery details directly.'}
           </p>
         </div>
         <input
@@ -80,9 +90,18 @@ export function StorePage() {
 
       <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
         {filtered.map((dp) => {
+          const isFree = isFreeDigitalProduct(dp);
+          const paymentsEnabled = Boolean(data.settings.paymentsEnabled);
           const hasDiscount =
-            dp.discountPricePaise && dp.discountPricePaise > 0 && dp.discountPricePaise < dp.pricePaise;
-          const activePrice = hasDiscount ? dp.discountPricePaise! : dp.pricePaise;
+            !isFree &&
+            dp.discountPricePaise &&
+            dp.discountPricePaise > 0 &&
+            dp.discountPricePaise < dp.pricePaise;
+          const activePrice = getEffectiveDigitalPricePaise(dp);
+          const whatsappUrl = buildDigitalProductWhatsAppUrl({
+            settings: data.settings,
+            product: dp,
+          });
           return (
             <article key={dp.id} className="border border-slate-200 rounded-lg overflow-hidden bg-white flex flex-col">
               <PrintSpecimenVisual
@@ -105,37 +124,80 @@ export function StorePage() {
                   <p className="mt-2 text-sm text-slate-600 line-clamp-2">{dp.description}</p>
                 </div>
                 <div className="mt-5 pt-4 border-t border-slate-100">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-xl font-bold text-slate-950 font-mono tabular-nums">
-                      {formatINR(activePrice)}
+                  <div className="flex items-baseline flex-wrap gap-2">
+                    <span className={`text-xl font-bold font-mono tabular-nums ${isFree ? 'text-emerald-700' : 'text-slate-950'}`}>
+                      {isFree ? 'FREE (₹0)' : formatINR(activePrice)}
                     </span>
                     {hasDiscount && (
                       <span className="text-xs text-slate-400 line-through font-mono tabular-nums">
                         {formatINR(dp.pricePaise)}
                       </span>
                     )}
-                    <span className="text-xs text-slate-500">+ {dp.gstRatePercent}% GST</span>
+                    {isFree ? (
+                      <span className="text-xs text-emerald-700 font-medium">Instant Download</span>
+                    ) : paymentsEnabled ? (
+                      <span className="text-xs text-slate-500">+ {dp.gstRatePercent}% GST</span>
+                    ) : (
+                      <span className="text-xs text-slate-500">Quote on WhatsApp</span>
+                    )}
                   </div>
-                  <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => addToCart(dp)}
-                      className="px-3 py-2.5 text-xs font-semibold text-slate-800 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"
-                    >
-                      <ShoppingCart className="w-3.5 h-3.5" />
-                      <span>Add to Cart</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        startBuyNow(dp);
-                        navigate('/checkout?mode=buy-now');
-                      }}
-                      className="px-3 py-2.5 text-xs font-semibold text-white bg-[#D6231F] rounded-md hover:bg-[#B11B18]"
-                    >
-                      Buy Now
-                    </button>
-                  </div>
+                  {isFree ? (
+                    <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+                      <a
+                        href={`/api/store/${dp.id}/free-download`}
+                        download
+                        className="px-3 py-2.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Free Download</span>
+                      </a>
+                      <Link
+                        to={`/store/${dp.slug}`}
+                        className="px-3 py-2.5 text-xs font-semibold text-slate-800 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center"
+                      >
+                        View Details
+                      </Link>
+                    </div>
+                  ) : !paymentsEnabled ? (
+                    <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-2.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 inline-flex items-center justify-center gap-1.5"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp Quote</span>
+                      </a>
+                      <Link
+                        to={`/store/${dp.slug}`}
+                        className="px-3 py-2.5 text-xs font-semibold text-slate-800 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center"
+                      >
+                        View Details
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => addToCart(dp)}
+                        className="px-3 py-2.5 text-xs font-semibold text-slate-800 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center gap-1.5"
+                      >
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                        <span>Add to Cart</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          startBuyNow(dp);
+                          navigate('/checkout?mode=buy-now');
+                        }}
+                        className="px-3 py-2.5 text-xs font-semibold text-white bg-[#D6231F] rounded-md hover:bg-[#B11B18]"
+                      >
+                        Buy Now
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </article>
@@ -163,9 +225,20 @@ export function DigitalProductDetailPage() {
     );
   }
 
+  const isFree = isFreeDigitalProduct(dp);
+  const paymentsEnabled = Boolean(data.settings.paymentsEnabled);
   const hasDiscount =
-    dp.discountPricePaise && dp.discountPricePaise > 0 && dp.discountPricePaise < dp.pricePaise;
-  const activePrice = hasDiscount ? dp.discountPricePaise! : dp.pricePaise;
+    !isFree &&
+    dp.discountPricePaise &&
+    dp.discountPricePaise > 0 &&
+    dp.discountPricePaise < dp.pricePaise;
+  const activePrice = getEffectiveDigitalPricePaise(dp);
+  const pageUrl = typeof window !== 'undefined' ? window.location.href : undefined;
+  const whatsappUrl = buildDigitalProductWhatsAppUrl({
+    settings: data.settings,
+    product: dp,
+    pageUrl,
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
@@ -203,16 +276,22 @@ export function DigitalProductDetailPage() {
         <div className="lg:col-span-6">
           <div className="text-xs font-semibold text-[#0B4A99]">{dp.category}</div>
           <h1 className="mt-2 text-3xl font-extrabold text-slate-950 font-display">{dp.name}</h1>
-          <div className="mt-4 flex items-baseline gap-3">
-            <span className="text-3xl font-extrabold text-slate-950 font-mono tabular-nums">
-              {formatINR(activePrice)}
+          <div className="mt-4 flex items-baseline flex-wrap gap-3">
+            <span className={`text-3xl font-extrabold font-mono tabular-nums ${isFree ? 'text-emerald-700' : 'text-slate-950'}`}>
+              {isFree ? 'FREE (₹0)' : formatINR(activePrice)}
             </span>
             {hasDiscount && (
               <span className="text-sm text-slate-400 line-through font-mono tabular-nums">
                 {formatINR(dp.pricePaise)}
               </span>
             )}
-            <span className="text-xs text-slate-500">+ {dp.gstRatePercent}% GST (Tax Invoice Included)</span>
+            {isFree ? (
+              <span className="text-xs font-semibold text-emerald-700">No payment required</span>
+            ) : paymentsEnabled ? (
+              <span className="text-xs text-slate-500">+ {dp.gstRatePercent}% GST (Tax Invoice Included)</span>
+            ) : (
+              <span className="text-xs text-slate-600">DM / Request a Quote on WhatsApp for final pricing</span>
+            )}
           </div>
 
           <p className="mt-4 text-slate-600 leading-relaxed">{dp.description}</p>
@@ -223,8 +302,10 @@ export function DigitalProductDetailPage() {
               <dd className="font-mono font-semibold text-slate-900">{dp.formats.join(' · ')}</dd>
             </div>
             <div className="py-3 flex justify-between">
-              <dt className="text-slate-500">Download Limit</dt>
-              <dd className="font-mono text-slate-900 tabular-nums">{dp.downloadLimit} secure downloads</dd>
+              <dt className="text-slate-500">Download Access</dt>
+              <dd className="font-mono text-slate-900 tabular-nums">
+                {isFree ? 'Direct free download' : `${dp.downloadLimit} secure downloads`}
+              </dd>
             </div>
             <div className="py-3 flex justify-between">
               <dt className="text-slate-500">HSN / SAC</dt>
@@ -232,34 +313,90 @@ export function DigitalProductDetailPage() {
             </div>
             <div className="py-3 flex justify-between">
               <dt className="text-slate-500">Delivery</dt>
-              <dd className="text-slate-900">Instant signed links after payment verification</dd>
+              <dd className="text-slate-900 text-right">
+                {isFree
+                  ? 'Immediate download — click below'
+                  : paymentsEnabled
+                    ? 'Instant signed links after payment verification'
+                    : 'Delivered directly after confirming price on WhatsApp'}
+              </dd>
             </div>
           </dl>
 
-          <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => addToCart(dp)}
-              className="py-3.5 px-5 text-sm font-semibold text-slate-900 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center gap-2"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              <span>Add to Cart</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                startBuyNow(dp);
-                navigate('/checkout?mode=buy-now');
-              }}
-              className="py-3.5 px-5 text-sm font-semibold text-white bg-[#D6231F] rounded-md hover:bg-[#B11B18]"
-            >
-              Buy Now
-            </button>
-          </div>
+          {isFree ? (
+            <div className="mt-7 flex flex-col sm:flex-row gap-3">
+              <a
+                href={`/api/store/${dp.id}/free-download`}
+                download
+                className="flex-1 py-3.5 px-5 text-sm font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 inline-flex items-center justify-center gap-2"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download Free File</span>
+              </a>
+              <Link
+                to="/store"
+                className="py-3.5 px-5 text-sm font-semibold text-slate-900 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center"
+              >
+                Browse More Templates
+              </Link>
+            </div>
+          ) : !paymentsEnabled ? (
+            <div className="mt-7 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-3.5 px-5 text-sm font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 inline-flex items-center justify-center gap-2"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Request Price on WhatsApp</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => addToCart(dp)}
+                  className="py-3.5 px-5 text-sm font-semibold text-slate-900 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center gap-2"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  <span>Add to Quote Cart</span>
+                </button>
+              </div>
+              <p className="text-xs text-slate-500">
+                Opens WhatsApp with the product name, category, formats, and reference price pre-filled. Just tap Send and our team will reply with the final price.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => addToCart(dp)}
+                className="py-3.5 px-5 text-sm font-semibold text-slate-900 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center justify-center gap-2"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                <span>Add to Cart</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  startBuyNow(dp);
+                  navigate('/checkout?mode=buy-now');
+                }}
+                className="py-3.5 px-5 text-sm font-semibold text-white bg-[#D6231F] rounded-md hover:bg-[#B11B18]"
+              >
+                Buy Now
+              </button>
+            </div>
+          )}
 
           <div className="mt-5 flex items-center gap-2 text-xs text-slate-500">
             <ShieldCheck className="w-4 h-4 text-[#0B4A99]" />
-            <span>Razorpay secured checkout · Official Lakshmi Printers GST Tax Invoice PDF</span>
+            <span>
+              {isFree
+                ? 'Official Lakshmi Printers print-ready digital resource'
+                : paymentsEnabled
+                  ? 'Razorpay secured checkout · Official Lakshmi Printers GST Tax Invoice PDF'
+                  : 'Direct pricing & support from Lakshmi Printers, Medchal via WhatsApp'}
+            </span>
           </div>
         </div>
       </div>
@@ -268,8 +405,17 @@ export function DigitalProductDetailPage() {
 }
 
 export function CartPage() {
-  const { cart, updateCartQuantity, removeFromCart, clearBuyNow } = useApp();
+  const { data, cart, updateCartQuantity, removeFromCart, clearBuyNow } = useApp();
   const navigate = useNavigate();
+  const paymentsEnabled = Boolean(data.settings.paymentsEnabled);
+  const cartWhatsAppUrl = useMemo(
+    () =>
+      buildCartWhatsAppUrl({
+        settings: data.settings,
+        items: cart,
+      }),
+    [cart, data.settings]
+  );
 
   const summary = useMemo(
     () =>
@@ -365,18 +511,32 @@ export function CartPage() {
               </div>
             </dl>
             <p className="mt-2 text-xs text-slate-500">
-              Final CGST/SGST or IGST totals are recalculated securely on the server from your billing state.
+              {paymentsEnabled
+                ? 'Final CGST/SGST or IGST totals are recalculated securely on the server from your billing state.'
+                : 'Online payments are paused right now. Send this list directly to Lakshmi Printers on WhatsApp to confirm pricing.'}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                clearBuyNow();
-                navigate('/checkout');
-              }}
-              className="mt-5 w-full py-3 text-sm font-semibold text-white bg-[#D6231F] rounded-md hover:bg-[#B11B18]"
-            >
-              Proceed to Checkout
-            </button>
+            {paymentsEnabled ? (
+              <button
+                type="button"
+                onClick={() => {
+                  clearBuyNow();
+                  navigate('/checkout');
+                }}
+                className="mt-5 w-full py-3 text-sm font-semibold text-white bg-[#D6231F] rounded-md hover:bg-[#B11B18]"
+              >
+                Proceed to Checkout
+              </button>
+            ) : (
+              <a
+                href={cartWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 w-full py-3 text-sm font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 inline-flex items-center justify-center gap-2"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Send Quote Request on WhatsApp</span>
+              </a>
+            )}
             <Link to="/store" className="mt-3 block text-center text-xs font-semibold text-[#0B4A99] hover:underline">
               Continue Shopping
             </Link>
@@ -679,6 +839,44 @@ export function CheckoutPage() {
         <Link to="/store" className="mt-4 inline-block px-5 py-2.5 text-sm font-semibold text-white bg-[#D6231F] rounded-md">
           Browse Digital Store
         </Link>
+      </div>
+    );
+  }
+
+  if (!data.settings.paymentsEnabled) {
+    const waUrl = buildCartWhatsAppUrl({
+      settings: data.settings,
+      items: checkoutItems,
+    });
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-14">
+        <SeoHead title="Request Quote on WhatsApp | Lakshmi Printers" description="Online payments are currently paused. Request pricing directly on WhatsApp." />
+        <Breadcrumbs items={[{ label: 'Digital Store', to: '/store' }, { label: 'WhatsApp Quote' }]} />
+        <div className="border border-emerald-200 bg-emerald-50 rounded-lg p-8 space-y-4">
+          <h1 className="text-2xl font-extrabold text-emerald-950 font-display">
+            Request Pricing on WhatsApp
+          </h1>
+          <p className="text-sm text-emerald-900 leading-relaxed">
+            Online payment checkout is currently paused. Click the button below to open WhatsApp with your selected digital product details pre-filled—just hit Send and our team will share final pricing and file delivery details directly.
+          </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-5 py-3 text-sm font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 inline-flex items-center gap-2"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>Open WhatsApp with Product Details</span>
+            </a>
+            <Link
+              to="/store"
+              className="px-5 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-md"
+            >
+              Back to Digital Store
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }

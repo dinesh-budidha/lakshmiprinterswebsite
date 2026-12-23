@@ -46,6 +46,29 @@ test('validateUploadedFile blocks spoofed headers, double extensions, null bytes
   assert.equal(validateUploadedFile({ fileName: 'empty.pdf', mimeType: 'application/pdf', sizeBytes: 0, category: 'artwork', headerBytes: pdfHeader }).valid, false);
 });
 
+test('validateUploadedFile allows any non-executable file for digitalProduct/freeDownload and expanded photo formats', () => {
+  const zipHeader = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+  const gifHeader = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
+  const bmpHeader = new Uint8Array([0x42, 0x4d, 0x00, 0x00]);
+  const textHeader = new Uint8Array([0x48, 0x65, 0x6c, 0x6c]);
+
+  assert.equal(validateUploadedFile({ fileName: 'brochure.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sizeBytes: 1024, category: 'digitalProduct', headerBytes: zipHeader }).valid, true);
+  assert.equal(validateUploadedFile({ fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 256, category: 'freeDownload', headerBytes: textHeader }).valid, true);
+  assert.equal(validateUploadedFile({ fileName: 'pack.rar', mimeType: 'application/x-rar-compressed', sizeBytes: 4096, category: 'digitalProduct', headerBytes: textHeader }).valid, true);
+  assert.equal(validateUploadedFile({ fileName: 'archive.7z', mimeType: 'application/x-7z-compressed', sizeBytes: 4096, category: 'freeDownload', headerBytes: textHeader }).valid, true);
+  assert.equal(validateUploadedFile({ fileName: 'anim.gif', mimeType: 'image/gif', sizeBytes: 512, category: 'image', headerBytes: gifHeader }).valid, true);
+  assert.equal(validateUploadedFile({ fileName: 'bitmap.bmp', mimeType: 'image/bmp', sizeBytes: 512, category: 'image', headerBytes: bmpHeader }).valid, true);
+  assert.equal(validateUploadedFile({ fileName: 'photo.heic', mimeType: 'image/heic', sizeBytes: 512, category: 'image', headerBytes: textHeader }).valid, true);
+
+  // Dangerous executables and HTML/scripts stay blocked even for digitalProduct/freeDownload
+  assert.equal(validateUploadedFile({ fileName: 'malware.exe', mimeType: 'application/octet-stream', sizeBytes: 512, category: 'digitalProduct', headerBytes: textHeader }).valid, false);
+  assert.equal(validateUploadedFile({ fileName: 'xss.html', mimeType: 'text/html', sizeBytes: 512, category: 'freeDownload', headerBytes: textHeader }).valid, false);
+  assert.equal(validateUploadedFile({ fileName: 'shell.php', mimeType: 'application/x-php', sizeBytes: 512, category: 'digitalProduct', headerBytes: textHeader }).valid, false);
+  // Spoofed GIF/BMP magic bytes rejected for image uploads
+  assert.equal(validateUploadedFile({ fileName: 'spoof.gif', mimeType: 'image/gif', sizeBytes: 512, category: 'image', headerBytes: textHeader }).valid, false);
+  assert.equal(validateUploadedFile({ fileName: 'spoof.bmp', mimeType: 'image/bmp', sizeBytes: 512, category: 'image', headerBytes: textHeader }).valid, false);
+});
+
 test('sanitizeDownloadFilename strips header injection, quotes, and traversal segments', () => {
   assert.equal(sanitizeDownloadFilename('../../evil\r\n"file".pdf'), 'evilfile.pdf');
   assert.equal(sanitizeDownloadFilename('   ..   ', 'fallback.pdf'), 'fallback.pdf');
